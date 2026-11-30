@@ -1,6 +1,5 @@
-// Targeted export uses the same version builder/writer as the ordinary entry point.
-require('./versions/textmap').build(require('./runtime-config'))
-    .then(() => {
+// Legacy body-only export. Source history is attached by cache prepare.
+try {
         const { exportData } = require('./extract/global');
         exportData('misc', require('./extract/extractMisc'), false, false, ['CHS', 'EN']);
         // Remove only the retired, reproducible mail catalogue in this export folder.
@@ -12,5 +11,4 @@ require('./versions/textmap').build(require('./runtime-config'))
                 if (entry.isFile() && /^mail_template-\d+\.json$/.test(entry.name)) fs.unlinkSync(path.join(directory, entry.name));
             }
         }
-    })
-    .catch(error => { console.error(error.stack || error); process.exitCode = 1; });
+} catch (error) { console.error(error.stack || error); process.exitCode = 1; }

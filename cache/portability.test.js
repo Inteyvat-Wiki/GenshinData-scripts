@@ -54,17 +54,15 @@ test('no sourceRoot fails before creating cache; explicit env and legacy config 
     assert.equal(explicit.source, path.join(root, 'other'));
 });
 
-test('Lua, resource and history defaults follow external user cache roots', t => {
+test('Lua and resource defaults follow external user cache roots', t => {
     const root = fixture(t);
     const values = JSON.parse(run(`const api = require('./index'), paths = require('./runtime-paths');
         console.log(JSON.stringify({ cache: api.cacheDirectory(), lua: paths.luaDirectory(),
-            resources: Object.fromEntries(Object.keys(paths.resourcePaths).map(key => [key, api.resources.cachePath(key)])),
-            history: require('./versions/textmap').cachePaths({}).directory }));`, { GENSHIN_DATA_CACHE: root }));
+            resources: Object.fromEntries(Object.keys(paths.resourcePaths).map(key => [key, api.resources.cachePath(key)])) }));`, { GENSHIN_DATA_CACHE: root }));
     assert.equal(values.cache, root);
     assert.equal(values.lua, path.join(root, 'lua'));
     assert.equal(values.resources.worldAreas, path.join(root, 'resources/world-areas.json'));
     assert.equal(values.resources.profileFrames, path.join(root, 'resources/profile-frame-resources.json'));
-    assert.equal(values.history, path.join(root, 'history/textmap-versions-chs-en'));
     assert.equal(fs.readdirSync(root).length, 0);
     const defaults = JSON.parse(run(`const paths = require('./runtime-paths'); console.log(JSON.stringify({ cache: require('./index').cacheDirectory(), lua: paths.luaDirectory() }));`));
     assert.equal(defaults.lua, path.join(defaults.cache, 'lua'));

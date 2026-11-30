@@ -1,17 +1,8 @@
 
-require('./versions/textmap').build(require('./runtime-config'))
-	.then(() => {
-		if (process.argv.includes('--versions-only')) {
-			// Visit all folders for one language at a time so TextMap caching stays
-			// bounded without reparsing every language for every folder.
-			for (const [index, language] of require('./versions/textmap').VERSION_LANGUAGES.entries()) {
-				global.versionExport = { language, merge: index > 0 };
-				exportGenshinData();
-			}
-			delete global.versionExport;
-		} else exportGenshinData();
-	})
-	.catch(error => { console.error(error.stack || error); process.exitCode = 1; });
+try {
+	if (process.argv.includes('--versions-only')) throw new Error('Use cache prepare to build source-record versions.');
+	exportGenshinData();
+} catch (error) { console.error(error.stack || error); process.exitCode = 1; }
 
 function exportGenshinData() {
 	const { exportCurve, exportData } = require('./extract/global.js');
@@ -34,7 +25,7 @@ function exportGenshinData() {
 	if (require('node:fs').existsSync(luaInput)) {
 		exportData('tasksubtitles', require('./extract/extractTaskSubtitles'), false, false, ['CHS', 'EN']);
 	} else console.warn('tasksubtitles not refreshed: configure Lua_folder or GENSHIN_LUA_PATH; existing output retained');
-	if (!global.versionExport) require('./extract/extractInteraction.js')();
+	require('./extract/extractInteraction.js')();
 	exportData('weapons', require('./extract/extractWeapon.js'));
 	exportCurve('weapons', 'WeaponCurveExcelConfigData')
 	exportData('artifacts', require('./extract/extractArtifact.js'));

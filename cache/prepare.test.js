@@ -31,11 +31,18 @@ test('preparation reuses verified snapshots, repairs missing blobs and retains c
         return emitter;
     });
     const provider = require('./provider');
-    const options = { sourceRoot: source, cacheRoot: path.join(root, 'cache'), folders: ['misc'], versions: false, log: () => {} };
+    const messages = [];
+    const options = { sourceRoot: source, cacheRoot: path.join(root, 'cache'), folders: ['misc'], versions: false, log: message => messages.push(message) };
     const first = await provider.prepare(options);
     assert.equal(calls, 1);
+    assert(messages.some(message => message === 'Extracting a new snapshot...'));
+    assert(messages.some(message => message === 'Rechecking inputs before publishing the extracted snapshot...'));
+    messages.length = 0;
     assert.equal((await provider.prepare(options)).snapshotId, first.snapshotId);
     assert.equal(calls, 1);
+    assert(messages.includes(`Verifying cached snapshot ${first.snapshotId}...`));
+    assert(messages.includes(`Reusing verified snapshot ${first.snapshotId}`));
+    assert(!messages.includes('Extracting a new snapshot...'));
     const hash = first.manifest().files['English/misc/one.json'].hash;
     fs.unlinkSync(path.join(options.cacheRoot, 'objects', hash.slice(0, 2), hash + '.json'));
     const repaired = await provider.prepare(options);
@@ -58,9 +65,11 @@ test('pinned history ignores unrelated branches and recalculates versions withou
     const source = path.join(root, 'source'); fs.mkdirSync(path.join(source, 'TextMap'), { recursive: true });
     const git = (...args) => child.execFileSync('git', ['-c', `safe.directory=${source.replaceAll('\\', '/')}`, '-c', 'core.autocrlf=false', '-c', 'commit.gpgsign=false', '-C', source, ...args], { encoding: 'utf8' }).trim();
     git('init', '-q');
+    fs.mkdirSync(path.join(source, 'ExcelBinOutput'));
+    fs.writeFileSync(path.join(source, 'ExcelBinOutput/MaterialExcelConfigData.json'), '[{"id":1,"nameTextMapHash":11}]');
     function commit(version, data) {
         fs.writeFileSync(path.join(source, 'TextMap/TextMapEN.json'), JSON.stringify(data, null, 2) + '\n');
-        git('add', 'TextMap'); git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', version);
+        git('add', 'TextMap', 'ExcelBinOutput'); git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', version);
     }
     commit('1.4.0', { 11: 'One' });
     const branch = git('branch', '--show-current');
@@ -72,9 +81,7 @@ test('pinned history ignores unrelated branches and recalculates versions withou
         const emitter = new EventEmitter();
         queueMicrotask(() => {
             const config = JSON.parse(options.env.GENSHIN_DATA_RUNTIME_CONFIG), output = config.genshin_output_folder;
-            const values = JSON.parse(fs.readFileSync(path.join(config.textmap_version_cache, 'hashes.json')));
-            for (const [file, data] of Object.entries({ 'English/misc/one.json': { id: 1, name: 'One' },
-                'dependencies/misc.json': { one: ['11'] }, 'version/misc.json': { one: values[11] } })) {
+            for (const [file, data] of Object.entries({ 'English/materials/one.json': { id: 1, name: 'One' } })) {
                 fs.mkdirSync(path.dirname(path.join(output, file)), { recursive: true });
                 fs.writeFileSync(path.join(output, file), JSON.stringify(data));
             }
@@ -83,14 +90,35 @@ test('pinned history ignores unrelated branches and recalculates versions withou
         return emitter;
     });
     const provider = require('./provider');
-    const options = { sourceRoot: source, cacheRoot: path.join(root, 'cache'), folders: ['misc'], log: () => {} };
+    const options = { sourceRoot: source, cacheRoot: path.join(root, 'cache'), folders: ['materials'], log: () => {} };
     const first = await provider.prepare(options);
-    assert.equal(first.getAuxiliary('version', 'misc', 'one'), '1.x');
-    commit('1.5.0', { 11: 'One', 12: 'One' });
+    assert.deepEqual(first.getRecordVersions('materials', 'one'), { introducedVersion: '1.x', updatedVersion: null });
+    commit('1.5.0', { 11: 'A revised name', 12: 'One' });
     commit('1.6.0', { 11: 'One' });
     const second = await provider.prepare(options);
     assert.equal(calls, 1);
-    assert.equal(second.getAuxiliary('version', 'misc', 'one'), '1.6');
-    assert.equal(first.getAuxiliary('version', 'misc', 'one'), '1.x');
-    assert.deepEqual(second.manifest().changes.modified, ['version/misc.json']);
+    assert.deepEqual(second.getRecordVersions('materials', 'one'), { introducedVersion: '1.x', updatedVersion: '1.6' });
+    assert.deepEqual(first.getRecordVersions('materials', 'one'), { introducedVersion: '1.x', updatedVersion: null });
+    assert.deepEqual(second.manifest().changes.modified, ['recordVersions/materials.json']);
+
+    const {publish, putJSON, digest} = require('./storage');
+    let previous = second;
+    const additions = ['mapBaseAddition', 'mapEffects', 'mapSurfaceLabels', 'mapLevelTagSemantics',
+        'mapLimitOutlines', 'mapStateSemantics'];
+    for (const [index, addition] of additions.entries()) {
+        const manifest = previous.manifest();
+        const extra = {id: 2, name: 'Added outside ordinary extraction'};
+        manifest.files['English/materials/extra.json'] = {hash: putJSON(options.cacheRoot, extra), id: extra.id};
+        const plan = {...manifest.plan, [addition]: {parent: previous.snapshotId, resource: 'verified-test-resource'}};
+        plan.key = digest(JSON.stringify(plan));
+        const enriched = publish(options.cacheRoot, manifest.files, plan, previous);
+        const changedHistory = {...options, versionOverrides: {[git('rev-parse', 'HEAD')]: `2.${index}`}};
+        previous = await provider.prepare(changedHistory);
+        assert.equal(calls, 2 + index * 2, `${addition} must not pollute ordinary preparation`);
+        assert.equal(previous.getRecord('English', 'materials', 2), undefined);
+        assert.deepEqual(enriched.getRecord('English', 'materials', 2), extra);
+        assert.deepEqual(enriched.manifest().plan[addition], plan[addition], 'Pinned provenance is preserved');
+        assert.equal((await provider.prepare({...changedHistory, force: true})).snapshotId, previous.snapshotId,
+            'Cached and forced preparation must agree');
+    }
 });

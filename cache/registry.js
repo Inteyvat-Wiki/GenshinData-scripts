@@ -20,7 +20,7 @@ function select(options) {
     const selected = [...new Set(requested.map(value => Object.hasOwn(languages, value) ? value : Object.keys(languages).find(key => languages[key] === value)))];
     if (selected.includes(undefined)) throw new Error('Unknown extraction language');
     if (folders.some(folder => archives.has(folder)) && selected.some(value => !['CHS', 'EN'].includes(value))) throw new Error('Research catalogues currently support CHS and EN only');
-    // Version dependencies and cross-folder joins require both languages even for a single-language request.
+    // History identities are reconciled in both languages even for a single-language request.
     if (options.versions !== false) selected.push('CHS', 'EN');
     if (folders.some(folder => ['stories', 'voiceovers', 'domains'].includes(folder))) selected.push('EN');
     return { folders, languages: [...new Set(selected)].sort() };

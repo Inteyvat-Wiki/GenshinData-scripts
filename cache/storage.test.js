@@ -3,9 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { digest, publish, putJSON, openSnapshot, captureDirectory, atomicJSON } = require('./storage');
-const { recalculateVersions } = require('./versions');
-const tracking = require('../versions/tracking');
+const { digest, publish, putJSON, openSnapshot, captureDirectory } = require('./storage');
 
 function fixture(t) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'genshin-cache-test-'));
@@ -15,8 +13,7 @@ function fixture(t) {
 function plan(key = 'one') { return { key: digest(key), extractKey: 'same-inputs', folders: ['misc'], languages: ['CHS', 'EN'] }; }
 function records(root, data = { id: 1, name: 'A' }) {
     return { 'English/misc/a.json': { hash: putJSON(root, data), id: data.id },
-        'dependencies/misc.json': { hash: putJSON(root, { a: ['11', '12'] }) },
-        'version/misc.json': { hash: putJSON(root, { a: '1.x' }) } };
+        'recordVersions/misc.json': { hash: putJSON(root, { a: { introducedVersion: '1.x', updatedVersion: null } }) } };
 }
 test('provider import does not execute the extraction entry point', () => {
     const api = require('..');
@@ -50,27 +47,15 @@ test('corrupt records fail loudly and content-addressed writes can repair them',
     assert.throws(() => openSnapshot({ cacheRoot: root }), /Invalid snapshot manifest/);
     assert.equal(publish(root, records(root), plan()).snapshotId, snapshot.snapshotId);
 });
-test('version-only recalculation preserves payloads and old readers; missing hashes do not publish', t => {
+test('record version metadata is immutable and belongs to the pinned snapshot', t => {
     const root = fixture(t), first = publish(root, records(root), plan());
-    const next = recalculateVersions(root, first, { 11: '3.0', 12: '4.0' }, plan('two'));
-    assert.equal(next.getAuxiliary('version', 'misc', 'a'), '3.0');
-    assert.equal(first.getAuxiliary('version', 'misc', 'a'), '1.x');
+    const files = first.manifest().files;
+    files['recordVersions/misc.json'] = { hash: putJSON(root, { a: { introducedVersion: '1.x', updatedVersion: '4.0' } }) };
+    const next = publish(root, files, plan('two'), first);
+    assert.deepEqual(next.getRecordVersions('misc', 'a'), { introducedVersion: '1.x', updatedVersion: '4.0' });
+    assert.deepEqual(first.getRecordVersions('misc', 'a'), { introducedVersion: '1.x', updatedVersion: null });
     assert.equal(next.manifest().files['English/misc/a.json'].hash, first.manifest().files['English/misc/a.json'].hash);
-    assert.throws(() => recalculateVersions(root, next, { 11: '3.0' }, plan('three')), /missing.*12/);
     assert.equal(openSnapshot({ cacheRoot: root }).snapshotId, next.snapshotId);
-});
-test('dependencies persist as plain metadata and same-path version changes invalidate memory cache', t => {
-    const root = fixture(t), data = { a: { name: 'A' } }, deps = {};
-    tracking.attach(data.a, new Set(['11', '12']));
-    tracking.accumulateDependencies(deps, data);
-    tracking.writeDependencies('misc', deps, { genshin_output_folder: root, genshin_export_folder: root });
-    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, 'dependencies/misc.json'))), { a: ['11', '12'] });
-    const config = { textmap_version_cache: root };
-    fs.writeFileSync(path.join(root, 'hashes.json'), '{"11":"3.0"}');
-    assert.equal(tracking.loadVersions(config)[11], '3.0');
-    // The history builder replaces this file atomically rather than editing it in place.
-    atomicJSON(path.join(root, 'hashes.json'), { 11: '4.0' });
-    assert.equal(tracking.loadVersions(config)[11], '4.0');
 });
 test('capture rejects malformed JSON without replacing current; deleted records are tracked', t => {
     const root = fixture(t), first = publish(root, records(root), plan());

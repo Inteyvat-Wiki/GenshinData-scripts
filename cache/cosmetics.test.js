@@ -89,8 +89,7 @@ test('prepare extracts costumes, gliders and weapon skins through the public cac
 	assert.equal(snapshot.getAuxiliary('image', 'outfits', 'wind_and_snow').filename_icon, 'UI_AvatarIcon_Qin');
 	assert.equal(snapshot.getAuxiliary('image', 'weaponskins', 'shared_skin_name-01').filename_icon, 'UI_Test_Ice');
 	assert.equal(snapshot.getAuxiliary('image', 'weaponskins', 'shared_skin_name-01').filename_card, 'UI_Test_Card_Ice');
-	assert(snapshot.getAuxiliary('dependencies', 'weaponskins', 'shared_skin_name-01').includes('11'));
-	assert(snapshot.getAuxiliary('dependencies', 'weaponskins', 'shared_skin_name-01').includes('12'));
+	assert.equal(snapshot.getRecordVersions('weaponskins', 'shared_skin_name-01'), undefined);
 	assert.equal(snapshot.manifest().plan.versionMethod, 'disabled');
 	assert(!fs.existsSync(path.join(options.cacheRoot, 'history')));
 });

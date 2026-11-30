@@ -5,7 +5,7 @@ function parse(args) {
     const command = args.shift() || 'help', options = {};
     const flags = new Map([['--source', 'sourceRoot'], ['--cache', 'cacheRoot'], ['--lua', 'luaRoot'],
         ['--snapshot', 'snapshotId'], ['--folders', 'folders'], ['--languages', 'languages'],
-        ['--history-refs', 'historyRefs'], ['--history-seed', 'historySeedCache'],
+        ['--history-refs', 'historyRefs'],
         ['--miliastra-resources', 'miliastra'], ['--profile-frame-resources', 'profileFrames'], ['--map-resources', 'maps'], ['--map-icon-resources', 'mapIcons'], ['--world-area-resources', 'worldAreas'],
         ['--map-area-config-resources', 'mapAreaConfigs'], ['--map-base-resources', 'mapBase'], ['--map-fog-resources', 'mapFog'], ['--map-effects', 'mapEffects'], ['--map-limit-outlines', 'mapLimitOutlines'], ['--level-tag-resources', 'levelTags']]);
     while (args.length) {
@@ -21,13 +21,24 @@ function parse(args) {
         else options[name] = value;
     }
     if (options.folders?.includes('all')) options.folders = [...Object.keys(extractors), 'interactions'];
-    if (!['prepare', 'inspect', 'verify', 'help'].includes(command)) throw new Error(`Unknown command ${command}`);
+    if (!['prepare', 'inspect', 'verify', 'check-source', 'help'].includes(command)) throw new Error(`Unknown command ${command}`);
+    if (command === 'check-source') {
+        if (!options.sourceRoot) throw new Error('check-source requires --source PATH');
+        for (const key of Object.keys(options)) if (!['sourceRoot', 'historyRefs'].includes(key))
+            throw new Error(`Unsupported check-source option: ${key}`);
+    }
     return { command, options };
 }
 async function main(args = process.argv.slice(2)) {
     const { command, options } = parse([...args]);
     if (command === 'help') {
-        console.log('cache prepare --source PATH --cache PATH --folders characters,misc [--languages CHS,EN] [--no-versions] [--force]\ncache inspect|verify --cache PATH [--snapshot ID]');
+        console.log('cache prepare --source PATH --cache PATH --folders characters,misc [--languages CHS,EN] [--no-versions] [--force]\ncache inspect|verify --cache PATH [--snapshot ID]\ncache check-source --source PATH [--history-refs REF,REF]');
+        return;
+    }
+    if (command === 'check-source') {
+        const report = require('./source-compatibility').checkSourceCompatibility(options);
+        console.log(JSON.stringify(report, null, 2));
+        if (!report.passed) process.exitCode = 2;
         return;
     }
     const snapshot = command === 'prepare'

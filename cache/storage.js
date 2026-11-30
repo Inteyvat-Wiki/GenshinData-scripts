@@ -4,6 +4,8 @@ const os = require('node:os');
 const crypto = require('node:crypto');
 
 const SCHEMA = 1;
+// Bump when string-key record reads change meaning independently of their bytes.
+const FOLDER_DIGEST_PROTOCOL = 1;
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 function cacheDirectory(directory) {
     if (directory || process.env.GENSHIN_DATA_CACHE) return path.resolve(directory || process.env.GENSHIN_DATA_CACHE);
@@ -56,6 +58,7 @@ function openSnapshot({ cacheRoot, snapshotId } = {}) {
     const identityMaps = new Map();
     const auxiliaryCache = new Map();
     const keyCache = new Map();
+    const folderDigests = new Map();
     const read = key => {
         safeKey(key);
         const entry = manifest.files[key];
@@ -88,6 +91,23 @@ function openSnapshot({ cacheRoot, snapshotId } = {}) {
             return [...groups.values()].sort((a, b) => `${a.language}/${a.folder}`.localeCompare(`${b.language}/${b.folder}`));
         },
         keys,
+        folderDigest(language, folder) {
+            safeKey(language); safeKey(folder);
+            const prefix = folder === 'interactions' ? 'interactions/' : `${language}/${folder}/`;
+            if (!folderDigests.has(prefix)) {
+                // Match exact string-key reads and the query indexer's code-unit
+                // order. Auxiliary records, plan/history and manifest IDs are not
+                // inputs to these reads. Shared interactions retain nested paths.
+                const records = keys(language, folder).sort().map(key => {
+                    const file = safeKey(`${prefix}${key}.json`), hash = manifest.files[file].hash;
+                    if (!/^[a-f0-9]{64}$/.test(hash)) throw new Error(`Invalid cache content hash: ${file}`);
+                    return [file, hash];
+                });
+                folderDigests.set(prefix, digest(JSON.stringify({protocol: FOLDER_DIGEST_PROTOCOL, schema: SCHEMA,
+                    language: folder === 'interactions' ? 'Shared' : language, folder, records})));
+            }
+            return folderDigests.get(prefix);
+        },
         getRecord(language, folder, key) {
             const numericId = typeof key === 'number';
             key = String(key); safeKey(key);
@@ -107,7 +127,7 @@ function openSnapshot({ cacheRoot, snapshotId } = {}) {
         },
         *entries(language, folder) { for (const key of keys(language, folder)) yield { key, data: snapshot.getRecord(language, folder, key) }; },
         getAuxiliary(kind, folder, key) {
-            if (!['image', 'stats', 'curve', 'url', 'version', 'dependencies'].includes(kind)) throw new Error(`Unknown auxiliary kind ${kind}`);
+            if (!['image', 'stats', 'curve', 'url', 'version', 'dependencies', 'recordVersions'].includes(kind)) throw new Error(`Unknown auxiliary kind ${kind}`);
             const file = `${kind}/${safeKey(folder)}.json`;
             if (!auxiliaryCache.has(file)) {
                 auxiliaryCache.set(file, read(file));
@@ -117,6 +137,7 @@ function openSnapshot({ cacheRoot, snapshotId } = {}) {
             // Metadata can be shared internally, but callers must not mutate this snapshot.
             return structuredClone(key === undefined ? data : data?.[key]);
         },
+        getRecordVersions(folder, key) { return snapshot.getAuxiliary('recordVersions', folder, key); },
         getInteractionGiving(id) {
             const file = 'interactions.json';
             if (!auxiliaryCache.has(file)) auxiliaryCache.set(file, read(file));
@@ -148,7 +169,7 @@ function publish(root, files, plan, previous) {
     atomicJSON(path.join(root, 'current.json'), { snapshotId });
     return snapshot;
 }
-function captureDirectory(root, directory, plan, previous) {
+function captureDirectory(root, directory, plan, previous, { onRecord, augment } = {}) {
     const files = {};
     function walk(relative = '') {
         for (const entry of fs.readdirSync(path.join(directory, relative), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
@@ -157,6 +178,7 @@ function captureDirectory(root, directory, plan, previous) {
             if (entry.isDirectory()) walk(name);
             else if (entry.isFile() && name.endsWith('.json')) {
                 const value = readJSON(path.join(directory, name));
+                onRecord?.(name, value);
                 files[name] = { hash: putJSON(root, value) };
                 if (value && ['string', 'number'].includes(typeof value.id)) files[name].id = value.id;
             }
@@ -164,6 +186,7 @@ function captureDirectory(root, directory, plan, previous) {
     }
     walk();
     if (!Object.keys(files).length) throw new Error('Refusing to publish an empty export');
+    augment?.(files);
     return publish(root, files, plan, previous);
 }
 module.exports = { SCHEMA, digest, cacheDirectory, safeKey, readJSON, atomicJSON, putJSON, openSnapshot, publish, captureDirectory };
