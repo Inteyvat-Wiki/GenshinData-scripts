@@ -5,19 +5,17 @@ const xmat = getExcel('MaterialExcelConfigData');
 const xfetter = getExcel('FettersExcelConfigData');
 let mycharacter;
 
-const skipdupelog = [];
+const skipdupelog = new Set();
 function collateVoiceover(lang) {
 	const language = getLanguage(lang);
 
-	if (!mycharacter) mycharacter = require(`${config.genshin_export_folder}/EN/characters.json`);
+	const characters = require(`${config.genshin_export_folder}/${lang}/characters.json`);
 	loadVoiceMap();
 	// console.log(voiceMap);
-	return Object.entries(mycharacter).reduce((accum, [filename, charObj]) => {
+	return Object.entries(characters).reduce((accum, [filename, charObj]) => {
 		let data = {};
 		data.id = charObj.id;
 		data.name = charObj.name;
-		const avatar = xplayableAvatar.find(avatar => avatar.id === charObj.id);
-		if (avatar) language[avatar.nameTextMapHash]; // Track the copied character name's source.
 
 		let xvoices = xfetter.filter(ele => ele.avatarId === data.id);
 
@@ -118,15 +116,28 @@ function mapAvatarNameToAvatarId(avatarName) {
 	}, {});
 
 	const fname = avatarName.substring(avatarName.indexOf('_')+1).toLowerCase();
-	if (mycharacter[fname]) {
+	if (Object.hasOwn(mycharacter, fname)) {
 		switchMap[avatarName] = mycharacter[fname].id;
+		return switchMap[avatarName];
+	}
+	// Export keys are snake_case, while voice switches use camelCase. Only
+	// discard the key separator; an ambiguous match must not select an avatar.
+	const filenameIds = new Set(Object.entries(mycharacter)
+		.filter(([filename]) => filename.replaceAll('_', '').toLowerCase() === fname.replaceAll('_', ''))
+		.map(([, character]) => character.id));
+	if (filenameIds.size > 1) throw new Error(`Ambiguous voice avatar switch: ${avatarName}`);
+	if (filenameIds.size === 1) {
+		switchMap[avatarName] = [...filenameIds][0];
 		return switchMap[avatarName];
 	} else if (iconMap[fname]) {
 		switchMap[avatarName] = iconMap[fname];
 		return switchMap[avatarName];
 	}
 
-	console.log(`Error mapAvatarNameToAvatarId is missing a manual map for ${avatarName} to an avatarId`);
+	if (!skipdupelog.has(avatarName)) {
+		console.log(`Error mapAvatarNameToAvatarId is missing a manual map for ${avatarName} to an avatarId`);
+		skipdupelog.add(avatarName);
+	}
 	return switchMap[avatarName];
 }
 

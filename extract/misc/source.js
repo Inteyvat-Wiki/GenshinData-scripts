@@ -1,15 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-// Never let JSON.parse round a uint64 resource reference before it reaches images.
-function parseSource(json) {
-    return JSON.parse(json, (key, value, context) => {
-        if (typeof value !== 'number' || !Number.isInteger(value) || Number.isSafeInteger(value)) return value;
-        if (!context?.source || !/^-?\d+$/.test(context.source))
-            throw new Error('Exact source integers require JSON.parse reviver context (Node 22+).');
-        return context.source;
-    });
-}
+const { parseSource } = require('../source-json');
 
 const cache = new Map();
 function excel(table) {

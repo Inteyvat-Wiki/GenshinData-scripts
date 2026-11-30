@@ -51,7 +51,7 @@ fail extraction instead of silently inventing a number. Trigger parameters are n
 description parameters. Profile pictures 1, 2, 11 and 21 normalize their name's `{0}` to `{NICKNAME}`;
 6000 uses `{REALNAME[ID(1)]}`. Each observed record/avatar pair is validated against
 the name-avatar field inferred from the known base/costume portrait values,
-while the original TextMap hash remains the version/provenance dependency. Other numeric placeholders stay untouched.
+while the original TextMap hash remains part of source provenance. Other numeric placeholders stay untouched.
 Other TextMap prose is intentionally unmodified, including literal `\n`, markup,
 platform tokens and background text. Missing text is never filled from another
 language or fabricated from an ID. Unnamed records normally use `show: false`;

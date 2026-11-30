@@ -1,7 +1,10 @@
 require('./global.js');
 const { getReadableData } = require('./document.js');
+const { createDocumentKind } = require('./document-kind');
 
 const xdocument = getExcel('DocumentExcelConfigData');
+const documentKind = createDocumentKind(xdocument, getExcel('LocalizationExcelConfigData'),
+	getExcel('WeaponExcelConfigData'), getExcel('BooksCodexExcelConfigData'), getExcel('MaterialExcelConfigData'));
 
 function collateDocument(lang) {
 	const language = getLanguage(lang);
@@ -12,6 +15,7 @@ function collateDocument(lang) {
 			id: document.id,
 			alias: `Document ${document.id}`,
 			name: language[document.titleTextMapHash] || '',
+			documentKind: documentKind(document),
 			content: getReadableData(document, lang).content
 		};
 

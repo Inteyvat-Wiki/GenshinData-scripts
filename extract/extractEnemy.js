@@ -35,7 +35,6 @@ function collateEnemy(lang) {
 	const language = getLanguage(lang);
 	const xmat = getExcel('MaterialExcelConfigData');
 	const dupeCheck = {};
-	let bossRewardIndex = 0; // spaghetti
 
 	let mymonster = xcodex.reduce((accum, obj) => {
 		if(obj.type !== 'CODEX_MONSTER') return accum;
@@ -55,6 +54,7 @@ function collateEnemy(lang) {
 		let data = {};
 		data.id = obj.id;
 		data.monsterId = mon.id;
+		data.sortOrder = obj.sortOrder;
 
 		data.name = language[des.nameTextMapHash];
 		// let tit = xtitle.find(t => t.titleID === des.titleId);
@@ -76,10 +76,13 @@ function collateEnemy(lang) {
 			data.rewardPreview = mapRewardList(rewardpreview, language);
 		} else {
 			if (obj.subType === 'CODEX_SUBTYPE_BOSS') {
-				let rewardpreview = bossRewardQueue[bossRewardIndex].previewItems;
-				data.rewardPreviewId = bossRewardQueue[bossRewardIndex].id;
-				data.rewardPreview = mapRewardList(rewardpreview, language);
-				bossRewardIndex++;
+				const preview = findBossRewardPreview(obj);
+				if (preview) {
+					data.rewardPreviewId = preview.id;
+					data.rewardPreview = mapRewardList(preview.previewItems, language);
+				} else {
+					data.rewardPreview = [];
+				}
 			}
 
 			if(obj.id === 20020101) { // Eye of the Storm
@@ -287,26 +290,54 @@ const unusualreward = [
     }
 ]
 
-// the reward list for bosses is not mapped so i'll have to figure it out myself
-let bossRewardIndex = 0;
-const bossRewardQueue = getBossRewardQueue();
-function getBossRewardQueue() {
-	let matidmap = {};
+// Keep the existing level-90 preview policy. The source of a preview is an
+// encounter (or handbook entry), not an item at a particular position in it.
+const bossRewardSources = getBossRewardSources();
+function getBossRewardSources() {
+	const monsters = new Map(xmonster.map(m => [m.id, m]));
+	const passes = new Map(getExcel('DungeonPassExcelConfigData').map(p => [p.id, p]));
+	const sources = [];
+	function add(monsterId, previewId, source) {
+		const describeId = monsters.get(monsterId)?.describeId;
+		if (describeId) sources.push({describeId, monsterId, previewId, source});
+	}
+	for (const dungeon of xdungeon) {
+		if (dungeon.type !== 'DUNGEON_BOSS' || dungeon.subType !== 'DUNGEON_SUB_BOSS' ||
+			dungeon.stateType !== 'DUNGEON_STATE_RELEASE' || dungeon.showLevel !== 90) continue;
+		const conditions = passes.get(dungeon.passCond)?.conds?.filter(c => c.condType);
+		if (conditions?.length !== 1) continue;
+		const [condition] = conditions;
+		let monsterId;
+		if (condition.condType === 'DUNGEON_COND_KILL_MONSTER') {
+			// Dungeon 168 previews two chess pieces, but requires killing the codex boss.
+			monsterId = condition.param?.[0];
+		} else if (condition.condType === 'DUNGEON_COND_KILL_GROUP_MONSTER' && dungeon.previewMonsterList?.length === 1) {
+			// Stormterror: the condition identifies a group, not a monster.
+			[monsterId] = dungeon.previewMonsterList;
+		} else continue;
+		add(monsterId, dungeon.passRewardPreviewID, 'dungeon:' + dungeon.id);
+	}
+	for (const inv of getExcel('InvestigationMonsterConfigData')) {
+		if (inv.monsterCategory !== 'Boss') continue;
+		// Boreas is an overworld encounter. Handbook 9 links a different
+		// Monster ID (29020102) to the same codex describeId (90201).
+		for (const id of inv.monsterIdList) add(id, inv.rewardPreviewId, 'investigation:' + inv.id);
+	}
+	return sources;
+}
 
-	let bossrewardlists = xpreview.filter(obj => {
-		// filter by dream solvent
-		if (!obj.desc.endsWith('_90级') || !obj.previewItems.some(item => item.id === 113021)) return false;
-
-		// const matid = obj.previewItems[obj.previewItems.findIndex(item => item.id === 113021)+1].id; // 4.2 and before
-		const matid = obj.previewItems[3].id;
-		if (matidmap[matid]) return false; // filter out lists with same drops we already looked at (for example Azhdaha has multiple reward lists)
-
-		matidmap[matid] = true;
-
-		return true; 
-	});
-
-	return bossrewardlists;
+function findBossRewardPreview(codex) {
+	const related = bossRewardSources.filter(row => row.describeId === codex.describeId);
+	// Azhdaha: four variants share a description, not a reward list. The
+	// monster with the codex's own ID is the fire/electro encounter (113).
+	const exact = related.filter(row => row.monsterId === codex.id);
+	const candidates = exact.length ? exact : related;
+	const ids = new Set(candidates.map(row => row.previewId));
+	if (ids.size === 1) {
+		const previews = xpreview.filter(row => ids.has(row.id));
+		if (previews.length === 1) return previews[0];
+	}
+	console.warn(`Unresolved weekly boss reward codex:${codex.id} describe:${codex.describeId} candidates:${JSON.stringify(candidates)}`);
 }
 
 // commented out because this issue has been fixed

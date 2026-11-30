@@ -58,11 +58,13 @@ function collateTalent(lang) {
 					}
 					let ref = data[combatTypeProp] = {};
 					ref.id = talent.id;
-					ref.name = language[talent.nameTextMapHash];
-					if (ref.name === undefined) return; // citlali jump talent doesn't have a name/description
-					validateString(ref.name, 'talents.combatname', lang);
+					// Some internal movement skills have text in only one language.
+					// Retain their identity/parameters, never publish a partial {id}
+					// record or substitute another language's text.
+					ref.name = language[talent.nameTextMapHash] ?? '';
+					if (ref.name) validateString(ref.name, 'talents.combatname', lang);
 
-					ref.descriptionRaw = global.sanitizer(language[talent.descTextMapHash], replaceNewline);
+					ref.descriptionRaw = global.sanitizer(language[talent.descTextMapHash] ?? '', replaceNewline);
 					let description = ref.descriptionRaw;
 					let flavortext;
 					if (ref.descriptionRaw.includes('<i>')) {
@@ -72,7 +74,7 @@ function collateTalent(lang) {
 						flavortext = match[2].replaceAll('<i>', '').replaceAll('</i>', '');
 					}
 					ref.description = sanitizer(description, removeColorHTML, removeHashtag, replaceGenderM, replaceLayoutPC, replaceNonBreakSpace, convertBold, convertLinkToBold);
-					validateString(ref.description, 'talents.combatdescription', lang);
+					if (ref.description) validateString(ref.description, 'talents.combatdescription', lang);
 					if (flavortext) {
 						ref.flavorText = global.sanitizer(flavortext, replaceGenderM, replaceNonBreakSpace, removeColorHTML);
 						validateString(ref.flavorText, 'talents.flavorText', lang);

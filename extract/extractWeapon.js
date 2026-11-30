@@ -40,6 +40,7 @@ function collateWeapon(lang) {
 		data.weaponType = obj.weaponType;
 		data.weaponText = language[weaponTextMapHash[obj.weaponType]];
 		data.rarity = obj.rankLevel;
+		if (obj.awakenMaterial > 0) data.refinementMaterialId = obj.awakenMaterial;
 
 		data.story = getWeaponStory(obj, lang);
 

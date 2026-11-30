@@ -1,10 +1,8 @@
 require('./global.js');
+const { artifactReadableName } = require('./artifact-readable');
 
 // object map that converts relic EquipType to a property name
 const relicTypeToPropertyName = { 'EQUIP_BRACER': 'flower', 'EQUIP_NECKLACE': 'plume', 'EQUIP_SHOES': 'sands', 'EQUIP_RING': 'goblet', 'EQUIP_DRESS': 'circlet'};
-
-// convert artifact type to index in readables
-const relicTypeToIndex = {'EQUIP_BRACER': '4', 'EQUIP_NECKLACE': '2', 'EQUIP_SHOES': '5', 'EQUIP_RING': '1', 'EQUIP_DRESS': '3'}
 
 function collateArtifact(lang) {
 	const language = getLanguage(lang);
@@ -61,7 +59,8 @@ function collateArtifact(lang) {
 			// validateString(relicdata.relicText, 'artifacts.relicText', lang);
 			relicdata.description = sanitizeDescription(language[relic.descTextMapHash]);
 			validateString(relicdata.description, 'artifacts.description', lang);
-			relicdata.story = getReadable(`Relic${obj.setId}_${relicTypeToIndex[relic.equipType]}${(lang != 'CHS') ? ('_' + lang) : ''}`, lang);
+			const storyName = artifactReadableName(obj.setId, relic.equipType, lang);
+			relicdata.story = storyName ? getReadable(storyName, lang) : '';
 			data[relicTypeToPropertyName[relic.equipType]] = relicdata;
 			data['filename_'+relicTypeToPropertyName[relic.equipType]] = relic.icon;
 			data['mihoyo_'+relicTypeToPropertyName[relic.equipType]] = `https://upload-os-bbs.mihoyo.com/game_record/genshin/equip/${relic.icon}.png`;

@@ -49,6 +49,9 @@ function collateFood(lang) {
 		// get suspicious, normal, delicious
 		for(let xd of obj[getPropQualityOutputVec()]) {
 			xd = getMaterial(xd.id);
+			// All qualities share an inventory rank. Select the ordinary output
+			// explicitly rather than depending on quality-array position or IDs.
+			if (xd.foodQuality === 'FOOD_QUALITY_ORDINARY' && xd.rank !== undefined) data.sortRank = xd.rank;
 			let subdata = {};
 			if(language[xd.interactionTitleTextMapHash]) console.log(`food ${obj.id} has interaction`);
 			if(language[xd.specialDescTextMapHash]) console.log(`food ${obj.id} has special`);
@@ -87,6 +90,7 @@ function collateFood(lang) {
 		spdata.name = language[xd.nameTextMapHash];
 		spdata.rarity = xd.rankLevel;
 		spdata.foodtype = 'SPECIALTY';
+		if (xd.rank !== undefined) spdata.sortRank = xd.rank;
 		spdata.filterType = obj.foodType;
 		spdata.filterText = language[getManualTextMapHash(obj.foodType)];
 		spdata.filename_buff = xd.effectIcon;

@@ -1,7 +1,7 @@
 // Text-only client catalogues. No ArchiveRecord, Lua, rewards, or Wiki dependency.
 const source = require('./misc/source');
 const { resolveMaterialSourceFields, resolveProfilePictureFields, resolveLocalLegendFields, resolveLoadingSituationFields, monsterIds } = require('./misc/schema');
-const tracking = require('../versions/tracking');
+const { sourceOrder, withSortOrder } = require('./source-order');
 
 const tables = {
     achievement: 'AchievementExcelConfigData', achievement_group: 'AchievementGoalExcelConfigData', namecard: 'MaterialExcelConfigData',
@@ -12,6 +12,8 @@ const tables = {
 const platforms = { PC: 'detailIdList', Mobile: 'mobileDetailIdList', PS: 'joypadDetailIdList' };
 // Resource namespace, NOT translated titles or generic UGC (older UGC events stay).
 const beyondImage = /^UI_(?:Tutorial|Activity)_Byd/i;
+const compareAchievements = (a, b) => (sourceOrder(a.orderId) ?? Infinity) - (sourceOrder(b.orderId) ?? Infinity)
+    || (a.id ?? 0) - (b.id ?? 0);
 
 function buildMisc(language, input = source) {
     if (!['CHS', 'EN'].includes(language)) throw new Error(`Unsupported misc language: ${language}`);
@@ -87,6 +89,7 @@ function buildMisc(language, input = source) {
         if (!['CHS', 'EN'].some(lang => input.text(lang, row.titleTextMapHash))) continue;
         if (row.preStageAchievementId && !['CHS', 'EN'].some(lang => input.text(lang, row.descTextMapHash))) continue;
         const item = create('achievement', row, row.titleTextMapHash, row.descTextMapHash);
+        Object.assign(item, withSortOrder(row.orderId));
         // The client fills this description parameter from this individual stage's
         // progress target, not triggerConfig.paramList (which contains trigger FKs).
         if (item.description.includes('{param0}')) {
@@ -120,11 +123,12 @@ function buildMisc(language, input = source) {
     }
 
     // Protobuf-default goal ID 0 is 天地万象, not a missing foreign key.
-    for (const row of [...goals.values()].sort((a, b) => a.orderId - b.orderId)) {
+    for (const row of [...goals.values()].sort(compareAchievements)) {
         const item = create('achievement_group', { ...row, id: row.id ?? 0 }, row.nameTextMapHash);
+        Object.assign(item, withSortOrder(row.orderId));
         image(item, row.iconPath, 'group_icon');
         for (const member of achievements.filter(member => (member.goalId ?? 0) === (row.id ?? 0))
-            .sort((a, b) => (a.orderId ?? 0) - (b.orderId ?? 0) || a.id - b.id)) {
+            .sort(compareAchievements)) {
             const achievement = output[`achievement-${member.id}`];
             if (!achievement) continue; // Do not reintroduce disused or excluded stages.
             fk(item, tables.achievement, member.id);
@@ -171,6 +175,7 @@ function buildMisc(language, input = source) {
         const nameAvatar = row[profileFields.nameAvatar], unlockType = row[profileFields.unlockType];
         if (typeof unlockType !== 'string') throw new Error(`Missing ProfilePicture unlockType: ${row.id}`);
         const item = create('profile_picture', row, row.nameTextMapHash, row.unlockDescTextMapHash);
+        Object.assign(item, withSortOrder(row.priority));
         if (Object.hasOwn(nameFormats, row.id) && item.name.includes('{0}')) {
             const [avatarId, token] = nameFormats[row.id];
             if (nameAvatar !== avatarId) throw new Error(`Profile picture name avatar changed: ${row.id}`);
@@ -190,6 +195,7 @@ function buildMisc(language, input = source) {
     }
     for (const row of rows(tables.profile_frame)) {
         const item = create('profile_frame', row, row.nameTextMapHash, row.unlockDescTextMapHash);
+        Object.assign(item, withSortOrder(row.priority));
         image(item, row.iconPathHash, 'icon');
         const hash = String(row.iconPathHash);
         const resolved = require('../resources/profile-frames').resourceIcon(hash);
@@ -313,11 +319,6 @@ function buildMisc(language, input = source) {
     }
 
     require('./misc/graeae')(input, { create, text, image, reference, fk, diagnose });
-    for (const item of Object.values(output)) {
-        // Standard exporter version aggregation uses this explicit per-record set.
-        // Missing TextMap slots remain provenance, but are not invented dependencies.
-        tracking.attach(item, new Set(item.source.hashes.filter(hash => input.text(language, hash))));
-    }
     return output;
 }
 

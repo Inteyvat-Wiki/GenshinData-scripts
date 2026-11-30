@@ -4,10 +4,9 @@ const path = require('node:path');
 const { test } = require('node:test');
 const build = require('../extractMisc');
 const source = require('./source');
-const tracking = require('../../versions/tracking');
 
 // In-memory extraction only: these tests never call an exporter or generate indices.
-const chs = tracking.collate(build, 'CHS'), en = tracking.collate(build, 'EN');
+const chs = build('CHS'), en = build('EN');
 const records = Object.values(chs);
 const byType = type => records.filter(item => item.type === type);
 const read = table => source.excel(table);
@@ -44,11 +43,10 @@ test('real source fields can all be renamed per table without changing bilingual
             return tables.get(table);
         } };
         for (const [language, expected] of [['CHS', chs], ['EN', en]]) {
-            const renamed = tracking.collate(lang => build(lang, input), language);
+            const renamed = build(language, input);
             assert.deepEqual(renamed, expected, `${revision}/${language}`);
-            for (const id of Object.keys(expected)) assert.deepEqual(tracking.collectHashes(renamed[id]), tracking.collectHashes(expected[id]));
         }
-        const original = tracking.collate(build, 'CHS');
+        const original = build('CHS');
         assert.deepEqual(original, chs, 'inference must remain local to the current input');
     }
 });
@@ -78,7 +76,8 @@ test('snapshot coverage, real source IDs, bilingual identity, and exact contract
         assert.equal(typeof item.show, 'boolean');
         assert.equal(typeof item.name, 'string');
         assert.equal(typeof item.description, 'string');
-        assert(Object.keys(item).every(key => allowed.includes(key)), id);
+        assert(Object.keys(item).every(key => allowed.includes(key)
+            || key === 'sortOrder' && ['achievement', 'achievement_group', 'profile_picture', 'profile_frame'].includes(item.type)), id);
         assert(read(item.source.table).some(row => String(item.type === 'graeae_message' ? rawField(row, 'KEKHMPOIFHO', 'CNMPAADJIFL') : row.id ?? 0) === item.source.id), id);
         assert(item.source.hashes.every(hash => typeof hash === 'string' && /^\d+$/.test(hash) && Number(hash) <= 0xFFFFFFFF));
         assert((item.source.references || []).every(ref => typeof ref === 'string'));
@@ -97,10 +96,6 @@ test('snapshot coverage, real source IDs, bilingual identity, and exact contract
             assert.equal(typeof section.text, 'string');
             assert(Object.keys(section).every(key => ['title', 'kind', 'text'].includes(key)));
         }
-        const dependencies = new Set(item.source.hashes.filter(hash => text(language, hash)));
-        assert.deepEqual(tracking.collectHashes(item), dependencies, `version dependencies: ${language}/${id}`);
-        const versions = Object.fromEntries([...dependencies].map(hash => [hash, '6.0']));
-        assert.equal(tracking.objectVersion(item, versions), dependencies.size ? '6.0' : '');
     }
     assert.deepEqual(records.map(r => r.order), records.map((r, i) => i));
 });
@@ -497,12 +492,14 @@ test('achievement collections retain default ID zero, source ordering and exact 
     for (const [language, data] of [['CHS', chs], ['EN', en]]) {
         const groups = Object.values(data).filter(item => item.type === 'achievement_group');
         assert.deepEqual(groups.map(item => item.id), goals.map(goal => `achievement_group-${goal.id ?? 0}`));
+        for (const raw of eligibleAchievements()) assert.equal(data[`achievement-${raw.id}`].sortOrder, raw.orderId);
         for (const group of groups) {
             const raw = goals.find(goal => (goal.id ?? 0) === Number(group.source.id));
             assert.equal(group.name, text(language, raw.nameTextMapHash));
             assert.equal(group.description, '');
+            assert.equal(group.sortOrder, raw.orderId);
             const expected = read('AchievementExcelConfigData').filter(row => (row.goalId ?? 0) === Number(group.source.id) && data[`achievement-${row.id}`])
-                .sort((a, b) => (a.orderId ?? 0) - (b.orderId ?? 0) || a.id - b.id).map(row => `achievement-${row.id}`);
+                .sort((a, b) => (a.orderId ?? Infinity) - (b.orderId ?? Infinity) || a.id - b.id).map(row => `achievement-${row.id}`);
             assert.deepEqual(group.relations.map(relation => relation.id), expected);
             for (const relation of group.relations) assert(data[relation.id].relations.some(back => back.category === 'misc' && back.role === 'group' && back.id === group.id));
         }
@@ -511,7 +508,12 @@ test('achievement collections retain default ID zero, source ordering and exact 
     }
 });
 
-test('ordinary and Medium TextMaps merge exactly; resolved Medium-only prose is version-tracked', () => {
+test('profile pictures and frames keep their source selection priority', () => {
+    for (const [type, table] of [['profile_picture', 'ProfilePictureExcelConfigData'], ['profile_frame', 'ProfileFrameExcelConfigData']])
+        for (const row of read(table)) for (const data of [chs, en]) assert.equal(data[`${type}-${row.id}`].sortOrder, row.priority);
+});
+
+test('ordinary and Medium TextMaps merge exactly, including Medium-only source text', () => {
     const root = require('../../runtime-config').GenshinData_folder;
     for (const language of ['CHS', 'EN']) {
         const ordinary = JSON.parse(fs.readFileSync(path.join(root, `TextMap/TextMap${language}.json`), 'utf8'));
@@ -521,7 +523,6 @@ test('ordinary and Medium TextMaps merge exactly; resolved Medium-only prose is 
         for (const item of Object.values(data)) for (const hash of item.source.hashes) {
             if (!medium[hash]) continue;
             assert.equal(text(language, hash), medium[hash]);
-            assert(tracking.collectHashes(item).has(hash));
             if (!ordinary[hash]) used++;
         }
         assert(used > 0, `${language}: must exercise Medium-only text`);

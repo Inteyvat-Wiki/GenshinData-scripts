@@ -54,11 +54,9 @@ function collateDungeon(lang) {
         }
 
         data.description = sanitizeDescription(language[obj.descTextMapHash]);
-        data.filename_image = obj.picPath;
-
-        if (obj.id == 1108) {
-            obj.picPath = 'UI_DungeonPic_LeyLineChallenge_01'; // 「幽境危战」
-        }
+        // 「幽境危战」uses a shared challenge image. Normalize the output, not
+        // the cached source row: every language and repeated call must agree.
+        data.filename_image = obj.id === 1108 ? 'UI_DungeonPic_LeyLineChallenge_01' : obj.picPath;
 
         data.tabs = [];
         let tabs_id = [];

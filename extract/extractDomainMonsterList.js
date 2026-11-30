@@ -245,7 +245,6 @@ function collateDomainMonsterList(lang) {
 
 		const domain = Object.values(mydomain).find(ele => ele.id === domId);
 		domain.monsterlist = monsterlist;
-		require('../versions/tracking').attach(domain, new Set(monNameHashList));
 	}
 
 	for(let dom of Object.values(mydomain)) {
@@ -259,5 +258,4 @@ function collateDomainMonsterList(lang) {
 	return mydomain;
 }
 
-collateDomainMonsterList.mergeVersions = true;
 module.exports = collateDomainMonsterList;

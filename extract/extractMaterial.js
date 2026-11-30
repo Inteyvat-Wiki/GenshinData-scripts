@@ -53,7 +53,7 @@ function sortMaterials(mata, matb) {
 
 function collateMaterial(lang) {
 	const language = getLanguage(lang);
-	const xmat = getExcel('MaterialExcelConfigData').sort(sortMaterials);
+	const xmat = [...getExcel('MaterialExcelConfigData')].sort(sortMaterials);
 	const xarchive = getExcel('MaterialCodexExcelConfigData');
 	const xdungeon = getExcel('DungeonExcelConfigData');
 
@@ -101,6 +101,9 @@ function collateMaterial(lang) {
 		{
 			let tmp = xarchive.find(ele => ele.materialId === obj.id);
 			data.fullDescription = tmp ? sanitizeDescription(language[tmp.descTextMapHash]) : '';
+			// This is the material archive's display order, not Material.rank's
+			// inventory grouping. Materials absent from the archive stay unordered.
+			if (tmp && tmp.sortOrder !== undefined) data.sortOrder = tmp.sortOrder;
 		}
 
 		// get fishing locations
