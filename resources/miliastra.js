@@ -3,53 +3,10 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const assert = require('node:assert/strict');
 const { resolveCostumeIconField } = require('../extract/archives/fields');
+const { parseIndex } = require('./resource-index');
 const schema = 1;
 const digest = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const tables = ['BeyondCostumeExcelConfigData', 'BeyondCostumeSuitExcelConfigData', 'BeyondCostumeDrawingExcelConfigData'];
-
-// The eight bytes form ONE little-endian UInt64 key, not a 32-bit Container.
-// This layout is snapshot-specific: bounds and exact EOF reject other formats.
-function parseIndex(buffer, wanted) {
-    let p = 0;
-    function skip(n) { assert(Number.isSafeInteger(n) && n >= 0 && p + n <= buffer.length, `Resource index bounds at ${p}`); p += n; }
-    function u32() { const start = p; skip(4); return buffer.readUInt32LE(start); }
-    const types = u32();
-    for (let i = 0; i < types; i++) for (let j = 0; j < 2; j++) { const n = u32(); skip(n); }
-    const count = u32(), hits = new Map();
-    for (let i = 0; i < count; i++) {
-        const byteOffset = p; skip(8); const key = buffer.readBigUInt64LE(byteOffset).toString();
-        skip(2); const kind = buffer[p - 2], flag = buffer[p - 1], subAssetId = u32();
-        if (kind === 2) skip(5);
-        if (wanted.has(key)) {
-            assert(!hits.has(key), `Duplicate full resource key ${key}`);
-            hits.set(key, { key, index: i, byteOffset, kind, flag, subAssetId });
-        }
-    }
-    const dependencies = u32(); skip(8);
-    for (let i = 0; i < dependencies; i++) { u32(); const n = u32(); skip(n * 4); }
-    for (let i = 0; i < 2; i++) { const n = u32(); skip(n * 4); }
-    const groups = u32();
-    for (let i = 0; i < groups; i++) { u32(); const n = u32(); skip(n * 6); }
-    const required = new Set([...hits.values()].map(hit => hit.subAssetId)), blocks = new Map();
-    const blockCount = u32();
-    for (let i = 0; i < blockCount; i++) {
-        const block = u32(), n = u32();
-        for (let j = 0; j < n; j++) {
-            const id = u32(), offset = u32(), size = u32();
-            if (required.has(id)) {
-                assert(!blocks.has(id), `Duplicate subasset ${id}`);
-                blocks.set(id, { block, offset, size });
-            }
-        }
-    }
-    const tail = u32(); skip(tail * 4); assert.equal(p, buffer.length, 'Resource index trailing bytes');
-    for (const key of wanted) {
-        const hit = hits.get(key); assert(hit, `Resource key not found: ${key}`);
-        assert(blocks.has(hit.subAssetId), `Missing block for ${key}`);
-        hit.pack = blocks.get(hit.subAssetId);
-    }
-    return hits;
-}
 
 function resolve(hits, entries) {
     const packs = new Map();

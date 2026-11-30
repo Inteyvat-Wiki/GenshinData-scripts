@@ -2,6 +2,23 @@
 
 资源提取由 `@inteyvat-wiki/resource-tools` 完成；本仓库的 `resources/maps.js` 解释地图对象字段及引用，完整记录仍由快照缓存维护。wiki-data 不能调用这里的二进制解析器或自行读取游戏包。
 
+## 客户端版本升级检查
+
+先用同版客户端的资源索引按完整 UInt64 key 重新定位对象，保留块、偏移、PathID 和载荷 SHA-256。块哈希不同不等于解码规则变了；但未知哈希一律拒绝，不能只改哈希白名单或继续沿用旧缓存。库存同时包含基础包和热更新包时，给 `worldAreas.prepare` / `mapAreaConfigs.prepare` 指定 `clientBlockRoot`；没有唯一结果时不按库存顺序猜。若只有一个设计索引，可以使用基础包里的索引定位热更新包载荷。
+
+| 资源 | 换版时可能需要修改 |
+| --- | --- |
+| [WorldArea](../extract/maps/world-area-binary.js) | 根、组和多边形标记；一级/二级 ID、顶点数和子区计数的编码；ID、上下界和顶点列表的顺序；坐标分量顺序与可选高度标记。7.1 的 ID 在多边形后、最大值在顶点前；7.2 相反。 |
+| [ConfigMapArea](../extract/maps/map-area-binary.js) | 字典头及条数、键/内层 ID、类型标记、可选字段位、坐标与路径的编码和顺序、类型尾字段。137（7.1）/176（7.2）是已核验条数，不是通用计数公式。7.2 有 20 条活动标记带 `0x36`，仅作为未解字段保留，不能当成显示开关。 |
+| [LevelTagGroups](../extract/maps/level-tag-groups.js) | 载荷哈希、头和行标记；初始值、组槽数量、空槽、成员 ID、分组 ID 和冷却的编码。7.1 为 71 行，7.2 为 76 行；这里只支持已校验的完整载荷。用提取报告重建可选状态缓存。 |
+| [SimplePolygon](../extract/maps/limit-outline.js) | 设计/美术索引身份（见 [资源入口](../resources/map-limit-outlines.js)）、范围标记、类型、顶点数和坐标。7.2 与 WorldArea 共用坐标解码，外围布局和顶点数编码仍分开验证。 |
+
+`WorldArea`、`ConfigMapArea`、`SimplePolygon` 的已核验资源块登记在 [client-map-revisions.js](../extract/maps/client-map-revisions.js)，各解析器单独声明支持哪些修订。`LevelTagGroups` 按**载荷**哈希选规则。文字标签、底图预制体、遮罩贴图另行检查 Unity 脚本身份、布局和引用；这类不应误当成上述二进制混淆常量，也不能以二进制解码通过代替图片与前端验证。
+
+升级时先用旧版未变化的区域、预制体或状态组做独立对照，再用新资源从头读到 EOF：校验地区 ID 与父级、顶点算出的边界、MapArea 外层键与源表、组 ID 唯一及初始值属于组内。保留实际新增或变化，不用旧数据补缺。通过后加新规则与回归样本、重建资源缓存，并用当前源表试跑中英 `maps` / `maplayers`；地图完整发布另需重建相关底图、标签和遮罩缓存并核对 Wiki 目录。
+
+7.2 实测：基础包和热更新包的 13 份 WorldArea、ConfigMapArea 与 LevelTagGroups 载荷分别逐字节一致。共解出 589 个多边形（569 不变、19 新增、1 调整）、176 个 MapArea 配置。LevelTagGroups 的 71 个旧组不变，新增组 81–85，其成员 183–192 均能在 7.2 源表定位。
+
 ## 独立场景原生边界（2026-11-05）
 
 琉形蜃境 `scene-10` 的 `Penumbra_LevelStreaming → MapPenumbra` 引用已核验。
@@ -142,7 +159,7 @@ Mask 纹理为 BC7、mipCount 1、双线性、Clamp；噪点为 DXT1、mipCount 
 
 生产链路已移除旧手工图、手工坐标、手工裁剪及手工红边兜底。
 
-- `resources/map-area-configs.js` 从客户端设计索引定位 `Data/_BinOutput/Map/MapArea/ConfigMapArea.MiHoYoBinData`，完整 UInt64 key 为 `12915921689267179158`。资源在 `24230448.blk / offset 0 / PathID 44279`；当前版本解析器钉住块 SHA-256，解出 137 条配置，读取到文件末尾。与社区 JSON 重叠的 60 条记录、336 个已有字段逐项一致。137 是已验证当前布局，不将它当未来版本通用格式。
+- `resources/map-area-configs.js` 从客户端设计索引定位 `Data/_BinOutput/Map/MapArea/ConfigMapArea.MiHoYoBinData`，完整 UInt64 key 为 `12915921689267179158`。7.1 样本在 `24230448.blk / offset 0 / PathID 44279`，解出 137 条配置并读取到文件末尾，与社区 JSON 重叠的 60 条记录、336 个已有字段逐项一致。7.2 使用同一完整 key，位置和解析规则以当前索引及上面的升级检查为准。
 - 真实关联例：MapArea `71` → `Map_Natlan_Grp_52_01`；`110` → scene `103` → `Map_Firmament_Grp_1000_01`，`sortID=1`、`useSubAnchor=true`。通过实际预制体控制器、Image、Sprite 引用关联，名称相似度不参与。
 - `resources/map-base.js` 核对 `MoleMole.MapScriptData` 的真实 MonoScript 身份、配置 → 根 GameObject → `MonoLevelMap` 的引用、PNG 导出 CAB 及 SHA-256。保留各自场景 ID，不能用 MapScriptData 的 map ID 或复制遗留的 WorldArea 路径冒充 scene ID。
 - `extract/maps/base.js` 将原生切片整数编号投到世界网格。一个格子为 1024 世界单位，UI 格子为 256；PNG 可能是 64、1024 或 2048 像素，不能据 PNG 尺寸放大世界坐标。`UI_Map_Fairybook_700_01_GenerateMipMaps` 是覆盖图，带补零的 `01` 不符合切片整数格式，不会生成远处的假底图。
@@ -178,6 +195,13 @@ wiki-data 只查询记录并显式映射 `resource/category:base-tile` 的四角
 独立从上述计划复跑时，按当前表定位的块产生 431 层图和 85 个覆盖图（516 个放置）。前述 522 个检查结果额外保留了早先明确检查的 6 个无 MapArea/scene 关联根：Natlan 52_01～52_04、53_03、NodKrai 71_05；这些额外资源不会因名称而自动归入场景 3。新入口会明确排除 MeshImage 的矩形 frame，但完整 objects、Mesh、Sprite 和纹理记录仍保留，避免把三角形网格误画成一张矩形覆盖图。
 
 ## 验证
+
+### 7.2 大世界红色边界和拉伸覆盖图
+
+- 大世界固定边界通过源限制区 `31030 / GlobalOpenArea7_2` 精确关联。其 MeshImage 在既有网格引用后多出一个零字；非零仍拒绝解码。
+- 新旧边界的整个 Windows D3D11 程序块与前置序列化状态分别逐字节一致。遮罩程序为 38,004 字节，SHA-256 `41c758453acff67607b5bc9ff77301b1a63d7465aa51a5cb1821104232addbd7`；红边程序为 36,348 字节，SHA-256 `1b9b24ce8ac243ae20282664a98ceca89e094046761f4f25eff3746a15bda164`。其他平台块有变化，不推断等价；生产仍校验整份 Shader 的已知摘要与配对材质参数。
+- `Map_Snezhnaya_Grp_61_07/GrpFog/ImgFog`（地图区域 180）的子节点完全拉伸至固定的 140×140 父矩形，四边无额外偏移，沿用父矩形的角点。霜月的地图区域 123 覆盖图也使用了同类布局。仅支持这种能从序列化父子关系独立求值的布局；非零偏移、非固定父节点或其他拉伸变换仍保留未解析诊断。尺寸差的含义见 [Unity RectTransform.sizeDelta](https://docs.unity3d.com/2018.4/Documentation/ScriptReference/RectTransform-sizeDelta.html)。
+- 主世界外围雾独立于上述两者：7.2 的控制器存在第 62 组且两个节点有非零尺寸，但 `UI_Fog_BigWorld_62.Material` 与 `UI_Fog_BigWorld_62_Outline.Material` 的完整键在本次艺术索引和合并资源清单中均未命中。该组不能视为零面积，也不能借用相邻雾材质；外围雾整层暂不导出。
 
 ### 2026-11-03：红色边界外的原生雾层
 
@@ -215,6 +239,10 @@ Outline 的值为 `pow(saturate(r * _OpenAreaLerp), _OulineFadeRange)`，高于 
 `resources.prepare('mapLimitOutlines', { sourceRoot, studio, map, output })` 从限制区表的每个资源名生成 SimplePolygons 和 MapBack 的完整资源键。设计索引确定几何所在的块与包内偏移，再以对象清单确定 PathID。美术索引命中时附上预制体地址及包位置。同名资源仍按完整键定位。当前解码配置已核验 7.2 客户端的基础包和热更新包。
 
 已有资源清单时可传 `mapFile`，也可用 `indexReportFile`、`artIndexReportFile` 指定当前客户端的两个索引提取报告。若同时给出 `rawReportFile`，则直接校验并解析已提取的二进制。将结果传给 `resourceCaches.mapLimitOutlines` 或 `--map-limit-outlines`，限制区记录的 `data.polygons` 即包含原始顺序的顶点、极值和来源。场景 ID 缺失时保留空关联。Wiki 的固定边界由场景导出目录选择，预制体命中只提供美术定位依据。
+
+资源索引本身不再按整份内容 SHA-256 逐次登记：提取报告仍验证当前源文件，公共索引读取器校验类型字符串、条目布局、计数边界和精确 EOF，再以完整资源键和对象清单交叉核对。2026-11-13 对比的两份美术索引均有 925,261 项，357 项类型表一致，限制区命中的 166 个 MapBack 包位置完全一致，内容变化不再触发无关的版本特判。
+
+混淆几何仍独立验证。本轮重提取的 `24230448.blk`（`b34ff611…e7e9b53e7e92`）中 249 个 SimplePolygon 与已验证的 7.2 热更新样本逐字节一致，因此只登记该块的 SimplePolygon 兼容性，不据此自动认可 WorldArea 或 MapArea。原始输入变化时仍必须重新提取报告，不能修改旧缓存中的哈希绕过验证。
 
 外围遮挡采用静态全开放预览（`_OpenAreaLerp=1`、time=0），独立场景的接入见本文开头。
 材质中保存的开放值有 0/1 两种，不能将其当作当前玩家状态；大世界 64 组全部开放是 Wiki 的预览选择，

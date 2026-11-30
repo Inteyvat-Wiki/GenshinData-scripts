@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { openSnapshot, putJSON, publish, digest } = require('./storage');
-const { annotateLevelTagStates, PROFILE } = require('../extract/maps/level-tag-groups');
+const { annotateLevelTagStates } = require('../extract/maps/level-tag-groups');
 function enrichMapLevelTags(cacheRoot, snapshotId, resourceFile) {
     const resource = require('../resources/level-tag-groups').readResourceCache(resourceFile);
     const lock = path.join(cacheRoot, 'prepare.lock'); fs.mkdirSync(lock);
@@ -16,7 +16,7 @@ function enrichMapLevelTags(cacheRoot, snapshotId, resourceFile) {
             for (const record of Object.values(records)) if (record.kind === 'map_area' || record.kind === 'quest_event')
                 files[`${language}/maps/${record.id}.json`].hash = putJSON(cacheRoot,record);
         }
-        const plan = {...manifest.plan, mapLevelTagSemantics:{profile:PROFILE,parent:snapshotId,resource:digest(fs.readFileSync(resourceFile))}};
+        const plan = {...manifest.plan, mapLevelTagSemantics:{profile:resource.parser,parent:snapshotId,resource:digest(fs.readFileSync(resourceFile))}};
         plan.key = digest(JSON.stringify(plan)); return publish(cacheRoot,files,plan,previous);
     } finally { fs.rmdirSync(lock); }
 }

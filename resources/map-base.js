@@ -2,10 +2,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const tools = require('@inteyvat-wiki/resource-tools');
-const { read, hash, verify, identity, evidence } = require('./map-evidence');
+const { parserCode, verifyParserCode } = require('./parser-code');
+const { read, verify, identity, evidence } = require('./map-evidence');
 const { decodeLevelMap, families: tilePrefixes, tileCoordinate, mapProjection } = require('../extract/maps/base');
 const { selectBaseEntries } = require('../extract/maps/scene-entry');
-const codeFiles = () => [__filename, require.resolve('./map-evidence'), require.resolve('../extract/maps/base')];
+const codeFiles = () => [__filename, require.resolve('./map-evidence'), require.resolve('../extract/maps/base'), require.resolve('../extract/maps/scene-entry')];
 function buildCache({ entryCacheFile, prefabCacheFile, rawReportFile, imageReportFile, rawReportFiles, imageReportFiles, output }) {
     assert(entryCacheFile, 'Native base maps require verified SceneScriptData entry links');
     const e = evidence(), entries = require('./map-entries').readResourceCache(entryCacheFile); e.file(entryCacheFile);
@@ -61,15 +62,14 @@ function buildCache({ entryCacheFile, prefabCacheFile, rawReportFile, imageRepor
     }
     assert.equal(scenes.length, selected.length, 'Incomplete discovered map scene configs');
     assert.equal(new Set(scenes.map(scene => scene.sceneId)).size, scenes.length);
-    for (const code of codeFiles()) e.remember(hash(code));
     const plan = { entryCacheFile, prefabCacheFile, rawReportFiles, imageReportFiles };
-    const cache = { schema: 1, parser: 'gi-map-base-7.1-v2', inputs: [...e.inputs.values()], plan, scenes, tiles, diagnostics };
+    const cache = { schema: 1, parser: 'gi-map-base-7.1-v2', parserCode: parserCode(codeFiles()), inputs: [...e.inputs.values()], plan, scenes, tiles, diagnostics };
     if (output) fs.writeFileSync(output, JSON.stringify(cache, null, 2) + '\n', { flag: 'wx' }); return cache;
 }
 function readResourceCache(file) {
     const cache = read(file); assert.equal(cache.schema, 1); assert.equal(cache.parser, 'gi-map-base-7.1-v2', 'Rebuild base maps from native scene entries');
     for (const input of cache.inputs) verify(input);
-    for (const code of codeFiles()) assert(cache.inputs.some(input => path.resolve(input.file) === code && input.sha256 === hash(code).sha256), 'Rebuild native base cache for current parser');
+    verifyParserCode(cache, codeFiles(), 'native base');
     const actual = buildCache(cache.plan);
     assert.deepEqual(cache.scenes, actual.scenes); assert.deepEqual(cache.tiles, actual.tiles); assert.deepEqual(cache.diagnostics, actual.diagnostics); return cache;
 }

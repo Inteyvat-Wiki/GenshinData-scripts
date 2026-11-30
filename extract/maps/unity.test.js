@@ -1,6 +1,19 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { decodeObject, objectPointers, softEdgeAlpha, rectCorners, mapMaterialParameters } = require('./unity');
+
+test('a centered, untransformed full-stretch child inherits only a fixed-size parent rectangle', () => {
+    const parent = { type: 'RectTransform', anchorMin: [0.5, 0.5], anchorMax: [0.5, 0.5],
+        size: [140, 80], pivot: [0.5, 0.5], position: [100, 200, 0], scale: [2, 2, 1], rotation: [0, 0, 0, 1] };
+    const child = { ...parent, anchorMin: [0, 0], anchorMax: [1, 1], size: [0, 0],
+        position: [0, 0, 0], anchoredPosition: [0, 0], scale: [1, 1, 1] };
+    const root = { type: 'RectTransform', position: [5, -2, 0], scale: [1, 1, 1], rotation: [0, 0, 0, 1] };
+    assert.deepEqual(rectCorners(child, [parent, root]), rectCorners(parent, [root]));
+    assert.throws(() => rectCorners(child, []), /needs parent layout/);
+    assert.throws(() => rectCorners(child, [child, root]), /needs parent layout/);
+    assert.throws(() => rectCorners({ ...child, size: [0, 10] }, [parent, root]), /needs parent layout/);
+    assert.throws(() => rectCorners({ ...child, anchoredPosition: [3, 0] }, [parent, root]), /needs parent layout/);
+});
 class Writer {
     constructor() { this.parts = []; this.length = 0; }
     bytes(value) { this.parts.push(value); this.length += value.length; return this; }
@@ -80,4 +93,14 @@ test('MeshImage carries its exact trailing Mesh pointer and localized text keeps
     const text = new Writer().pointer('1').int(1).pointer('2').string('').string('UI_MAP_AREA25_TITLE_3').bytes(Buffer.alloc(16)).buffer();
     const label = decodeObject(text, metadata('MonoBehaviour', text), { type: 'MonoScript', className: 'MonoLocalizedText', namespace: 'MoleMole', assembly: 'Assembly-CSharp.dll' });
     assert.equal(label.textKey, 'UI_MAP_AREA25_TITLE_3');
+});
+
+test('7.2 mesh Image keeps its PPtr and only accepts the verified zero trailer', () => {
+    const script = { type: 'MonoScript', className: 'SmoothMaskClippableMeshImage', namespace: '', assembly: 'Assembly-CSharp.dll' };
+    const bytes = new Writer().pointer('1').int(1).pointer('2').string('').pointer('3', 1).int(0).vector([1, 0.5, 0.5, 0.28])
+        .bytes(Buffer.alloc(136)).pointer('4', 2).bytes(Buffer.alloc(28)).pointer('-6845572062197948463', 4).int(0).buffer();
+    assert.equal(bytes.length, 256);
+    assert.deepEqual(decodeObject(bytes, metadata('MonoBehaviour', bytes), script).mesh, { fileID: 4, PathID: '-6845572062197948463' });
+    const unsupported = Buffer.from(bytes); unsupported.writeUInt32LE(1, 252);
+    assert.throws(() => decodeObject(unsupported, metadata('MonoBehaviour', unsupported), script), /trailing word/);
 });

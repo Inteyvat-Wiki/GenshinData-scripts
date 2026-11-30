@@ -1,5 +1,6 @@
 const test = require('node:test'), assert = require('node:assert/strict');
-const { annotateLevelTagStates, decodeLevelTagGroups, PROFILE, SHA256 } = require('./level-tag-groups');
+const { annotateLevelTagStates, decodeLevelTagGroups, decodeLevelTagGroups72, profileForPayload,
+    PROFILE, SHA256, PROFILE_72, SHA256_72 } = require('./level-tag-groups');
 function fixture() {
     const records = {};
     for (const [index, tag] of [108,109,110].entries()) {
@@ -34,4 +35,25 @@ test('numeric quest target whitespace is normalized without rewriting raw parame
     annotateLevelTagStates(records,cache);
     assert.deepEqual(event.data.parameters,[' 109']);assert.deepEqual(event.data.target_ids,[109]);
     assert.equal(event.data.level_tag_change.profile,PROFILE);assert.equal(event.relations[0].id,'level-tag-109');
+});
+
+test('7.2 level tag groups keep tag membership, initial values and cooldown', () => {
+    const u32 = n => { const bytes = Buffer.alloc(4); bytes.writeUInt32LE(n >>> 0); return bytes; };
+    const bytes = Buffer.concat([u32(0xb4d296b6), ...Array.from({ length: 76 }, (_, i) => {
+        const first = 100000 + 2 * i;
+        return Buffer.concat([Buffer.of(0x21, 0x8b), u32((7 + 3) ^ 0xdd843e5d),
+            u32(0xf6ecbdea), u32(0x2659b0da + first), u32(0x3d1baa33), Buffer.of(0x62),
+            u32(0x3f83685e ^ 2), ...[first, first + 1].map(id => u32((id ^ 0x18d0f) + 0xab294107)),
+            Buffer.of(0x63, 0x63), u32(((i + 1) ^ 0x17) + 0xd64b3f00)]);
+    })]);
+    const rows = decodeLevelTagGroups72(bytes);
+    assert.deepEqual(rows[0], { id: 1, groups: [[100000, 100001]], initial: [100000], cooldown: 3, offset: 4, bytes: 37 });
+    assert.equal(rows.at(-1).id, 76);
+    assert.throws(() => decodeLevelTagGroups72(bytes.subarray(0, -1)));
+    assert.throws(() => decodeLevelTagGroups(bytes), /Unsupported LevelTagGroups payload/);
+    assert.equal(profileForPayload(SHA256_72), PROFILE_72);
+    assert.equal(profileForPayload(SHA256), PROFILE);
+    const records = fixture();
+    annotateLevelTagStates(records, { ...cache, parser: PROFILE_72 });
+    assert.equal(records['map-area-51'].data.level_tag_state.profile, PROFILE_72);
 });

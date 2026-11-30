@@ -8,7 +8,7 @@ const ref = (field, target) => ({ field, target, status: 'resolved' });
 test('atlas preparation fingerprints field inference as well as image geometry', () => {
     const inputs = require('../../resources/map-atlas').parserInputs();
     for (const name of ['./atlas', './schema', '../field-inference']) {
-        const input = inputs.find(input => input.file === require.resolve(name));
+        const input = inputs.find(input => input.path === require('node:path').relative(require('node:path').join(__dirname, '../..'), require.resolve(name)).replaceAll('\\', '/'));
         assert(input, `Missing atlas parser dependency: ${name}`);
         assert.match(input.sha256, /^[a-f0-9]{64}$/);
     }

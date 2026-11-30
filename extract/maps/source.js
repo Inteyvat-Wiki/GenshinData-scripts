@@ -1,13 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-function parseSource(json) {
-    return JSON.parse(json, (key, value, context) => {
-        if (typeof value !== 'number' || Number.isSafeInteger(value) || !Number.isInteger(value)) return value;
-        if (!context?.source) throw new Error('Exact map source integers require Node 22+');
-        // Float sentinel values (e.g. -3.4028235E+38) are not integer IDs.
-        return /^-?\d+$/.test(context.source) ? context.source : value;
-    });
-}
+const { parseSource } = require('../source-json');
 
 // Reading is separate from semantic parsing so fixtures never load the real game.
 function createSource(root, text, options = {}) {

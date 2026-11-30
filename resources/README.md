@@ -1,5 +1,16 @@
 # Resource preparation
 
+Map parser evidence is stored as `parserCode` (package-relative path, byte size
+and SHA-256), separately from external `inputs`. Identical npm installations can
+reuse a prepared cache without keeping the original source-code checkout.
+External resources, tool evidence and decoded contents are still verified.
+Older caches without this evidence must be rebuilt once; do not add fingerprints
+to an old JSON by hand. Use the public namespace's `buildCache` with its original
+verified extraction reports and a new output file. WorldArea, MapArea and level-tag
+caches now retain those build arguments in `plan`, like native base/entry/fog
+caches, so a parser-only update can reuse raw extraction without running the tool
+again. Changed source or resource hashes still require fresh matching input.
+
 ## Stable npm API (0.1.0)
 
 Use `require('@inteyvat-wiki/genshin-data-scripts/resources')`, or
@@ -51,6 +62,9 @@ map-area configs. All bridge-calling preparers forward explicit `dotnet` through
 nested calls; no global environment mutation or SDK build is performed.
 Game-specific decoders remain GI/version-gated regardless of the bridge game
 option. Detailed signatures are in `resources/index.d.ts`.
+For `worldAreas` and `mapAreaConfigs`, set `clientBlockRoot` to the intended
+base or patch tree if the inventory includes both. A sole design index can
+still live in the other tree. See the [client revision checklist](../docs/map-resources.md#客户端版本升级检查) before approving a new block or payload.
 
 `cachePath(name, file?, cacheRoot?)` only resolves a lookup path. It defaults to
 `<cacheDirectory()>/resources/<filename>`; Lua defaults to
@@ -84,7 +98,7 @@ to extract only the exact MiHoYoBinData payloads. No images or legacy WorldArea
 JSON are read. `extract/maps/world-area-binary.js` decodes the game structure;
 the resource package does not interpret fields. Block identity, payloads,
 metadata, asset map, source table and parser code are hashed. The verified
-CN 7.1 decoder is pinned to its config block; other revisions stop until verified.
+CN 7.1 and 7.2 decoders are selected by config block SHA-256; unverified blocks stop.
 Unknown masks/counts, incomplete input, trailing bytes and inconsistent bounds
 also stop extraction.
 
@@ -213,5 +227,9 @@ explicitly; there is no name, variant-ID or truncated-hash fallback.
 The cache contains SHA-256 input identities and exact block/offset/PathID evidence.
 Exported records preserve their numeric hashes and add `resource_icon` names plus
 `source.references` audit strings. Secondary suit resources are not treated as
-primary icons. The binary layout is snapshot-specific and must be revalidated
-when preparation fails on a future game update.
+primary icons. The index reader validates its complete counted layout, supported
+entry kinds, exact UInt64 keys and end-of-file, then resolves selected packs
+against the resource inventory. Changes to index contents alone do not require
+adding a new digest to source code. Obfuscated payload decoders (WorldArea,
+MapArea and SimplePolygon) still require their separately verified layout
+profiles; index compatibility is not evidence that those payloads are compatible.

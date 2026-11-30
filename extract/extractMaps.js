@@ -39,9 +39,6 @@ function collateMaps(language) {
     if (effects) Object.assign(records, require('../resources/map-effects').readResourceCache(effects).records);
     const levelTags = process.env.MAP_LEVEL_TAG_RESOURCE_CACHE;
     if (levelTags) require('./maps/level-tag-groups').annotateLevelTagStates(records, require('../resources/level-tag-groups').readResourceCache(levelTags));
-    for (const record of Object.values(records)) {
-        require('../versions/tracking').attach(record, new Set(record.source.hashes.filter(hash => source.text(language, hash))));
-    }
     return records;
 }
 module.exports = collateMaps;

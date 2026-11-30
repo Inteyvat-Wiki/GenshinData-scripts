@@ -8,6 +8,8 @@ test('dungeon extraction preserves unique entrance identity alongside repeated l
     const table = [
         { id: 2, sceneId: 3, dungeonEntryId: 50, descTextMapHash: 11, descriptionCycleRewardList: [] },
         { id: 1047, sceneId: 9, dungeonEntryId: 50, descTextMapHash: 12, descriptionCycleRewardList: [] },
+        Object.freeze({ id: 1108, sceneId: 3, dungeonEntryId: 60, descTextMapHash: 11,
+            picPath: 'unused-placeholder', descriptionCycleRewardList: [] }),
     ];
     const bins = {
         'Scene/Point/scene3_point': { points: {
@@ -36,4 +38,9 @@ test('dungeon extraction preserves unique entrance identity alongside repeated l
     assert.equal(result.event_entrance.sceneId, 9);
     assert.equal(result.cecilia_garden.description, 'Main description');
     assert.equal(result.event_entrance.description, 'Event description');
+    const original = JSON.stringify(table);
+    for (const lang of ['EN', 'CHS', 'EN']) {
+        assert.equal(module.exports(lang).dungeon_1108.filename_image, 'UI_DungeonPic_LeyLineChallenge_01');
+    }
+    assert.equal(JSON.stringify(table), original);
 });

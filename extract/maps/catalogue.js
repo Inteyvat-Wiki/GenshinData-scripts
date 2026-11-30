@@ -40,10 +40,11 @@ function buildMaps(language, input) {
     const pointFiles = input.files('Scene/Point'), questFiles = input.files('Quest');
     const hasPoints = pointFiles.some(file => /scene(-?\d+)_point$/i.test(file));
     const pointTypes = hasPoints ? schema.pointClasses(input) : {};
+    const pointStructure = hasPoints ? schema.pointStructure(input) : {};
     const fields = { ...schema.worldAreaFields(raw('world_area')), ...schema.groupFields(raw('layer_group')),
         ...schema.floorFields(raw('floor')), ...schema.layerFields(raw('layer')),
         ...(hasPoints ? schema.pointFields(input) : {}),
-        ...(questFiles.length ? schema.questFields(input) : {}) };
+        ...(questFiles.length ? schema.questStructure(input) : {}) };
     const create = (kind, id, file, sourceId = id) => {
         const item = { schema: 1, id: key(kind, id), kind, name: '', description: '', texts: [], relations: [], data: {},
             source: { file, id: String(sourceId), hashes: [], fields: [] }, diagnostics: [] };
@@ -264,13 +265,16 @@ function buildMaps(language, input) {
     for (const file of pointFiles) {
         const match = /scene(-?\d+)_point$/i.exec(file); if (!match) continue;
         const sceneId = Number(match[1]), data = input.bin(file);
-        if (Array.isArray(data) || Array.isArray(data.points)) {
+        const points = data[pointStructure.points];
+        if (Array.isArray(data) || Array.isArray(points)) {
             const item = create('point_collection', sceneId, `BinOutput/${file}.json`);
-            item.data = { scene_id: sceneId, count: (Array.isArray(data) ? data : data.points).length };
+            item.data = { scene_id: sceneId, count: (Array.isArray(data) ? data : points).length };
             item.diagnostics.push('nonstandard_point_array_not_interpreted');
             continue;
         }
-        for (const [pointId, row] of Object.entries(data.points || {})) {
+        // Entity-only/empty scene files legitimately omit the point dictionary.
+        if (points !== undefined && (!points || typeof points !== 'object')) throw new Error(`Invalid map point dictionary: ${file}`);
+        for (const [pointId, row] of Object.entries(points || {})) {
             scalarId(Number(pointId), 'point');
             const item = create('point', `${sceneId}-${pointId}`, `BinOutput/${file}.json`, pointId);
             item.data.scene_id = sceneId; item.data.point_id = Number(pointId);
@@ -300,9 +304,16 @@ function buildMaps(language, input) {
             pointIcon(item, row);
             rawText(item, 'alias', row.alias);
             if (Object.hasOwn(row, 'type')) item.data.transport_type = row.type;
-            for (const [from, to] of Object.entries({ $type: 'point_type', areaId: 'area_id', [fields.pointArea]: 'sub_area_id', [fields.pointFloor]: 'layer_id', gadgetId: 'gadget_id', dungeonIds: 'dungeon_ids', mapVisibility: 'visibility', unlocked: 'unlocked', forbidSimpleUnlock: 'forbid_simple_unlock', showLevel: 'show_level', entryPointId: 'entry_point_id' })) field(item, row, from, to);
+            for (const [from, to] of Object.entries({ $type: 'point_type', areaId: 'area_id', [fields.pointArea]: 'sub_area_id', [fields.pointFloor]: 'layer_id', [pointStructure.gadget]: 'gadget_id', dungeonIds: 'dungeon_ids', mapVisibility: 'visibility', unlocked: 'unlocked', forbidSimpleUnlock: 'forbid_simple_unlock', showLevel: 'show_level', entryPointId: 'entry_point_id' })) field(item, row, from, to);
             item.data.map_display = pointMapDisplay(item, output[key('map_icon', item.data.map_icon_id)]);
-            for (const [from, to] of Object.entries({ pos: 'position', rot: 'rotation', tranPos: 'trans_position', tranRot: 'trans_rotation' })) field(item, row, from, to, vector);
+            field(item, row, pointStructure.position, 'position', value => {
+                if (!value || typeof value !== 'object' || Array.isArray(value)
+                    || Object.keys(value).some(k => k !== '$type' && !Object.values(pointStructure.axes).includes(k)))
+                    throw new Error(`Invalid map point position: ${file}/${pointId}`);
+                return vector(Object.fromEntries(Object.entries(pointStructure.axes)
+                    .filter(([, source]) => Object.hasOwn(value, source)).map(([axis, source]) => [axis, value[source]])));
+            });
+            for (const [from, to] of Object.entries({ rot: 'rotation', tranPos: 'trans_position', tranRot: 'trans_rotation' })) field(item, row, from, to, vector);
             relation(item, 'scene', 'scene', sceneId); relation(item, 'layer', 'layer', row[fields.pointFloor]);
             if (row[fields.pointFloor] !== undefined) {
                 const layer = output[key('layer', row[fields.pointFloor])];
@@ -365,20 +376,23 @@ function buildMaps(language, input) {
         for (const step of steps) for (const [phase, sourceField] of [['finish', fields.finish], ['fail', fields.fail]]) {
             if (!Object.hasOwn(step, sourceField)) continue;
             for (const [ordinal, execution] of step[sourceField].entries()) {
-                const action = execution.type?.replace(/^QUEST_EXEC_/, ''); if (!actions.has(action)) continue;
+                const executionType = execution[fields.executionType], parameters = execution[fields.executionParams];
+                if (typeof executionType !== 'string') throw new Error(`Invalid quest execution type: ${file}`);
+                const action = executionType.replace(/^QUEST_EXEC_/, ''); if (!actions.has(action)) continue;
+                if (!Array.isArray(parameters)) throw new Error(`Invalid quest execution parameters: ${file}`);
                 const questId = step[fields.questId];
-                scalarId(questId, 'quest'); scalarId(quest.id, 'parent quest');
+                scalarId(questId, 'quest'); scalarId(quest[fields.parentQuestId], 'parent quest');
                 const item = create('quest_event', `${questId}-${phase}-${ordinal}`, `BinOutput/${file}.json`, questId);
                 item.name = text(item, step[fields.questName], 'quest_description');
-                item.data = { quest_id: questId, parent_quest_id: quest.id, phase, action: execution.type, parameters: copy(execution.param || []), target_ids: [] };
+                item.data = { quest_id: questId, parent_quest_id: quest[fields.parentQuestId], phase, action: executionType, parameters: copy(parameters), target_ids: [] };
                 // These are evidence about the source step, not an equivalent
                 // predicate for the eventual map state. In particular a finish
                 // mutation can outlive the step which emitted it.
                 item.data.condition_evidence = Object.entries(step).filter(([, value]) => Array.isArray(value)
-                    && value.some(condition => /^QUEST_(?:CONTENT|COND)_/.test(condition?.type))).map(([field, values]) => ({
-                    source_field: field, phase: field === 'finishCond' ? 'finish' : field === 'failCond' ? 'fail' : 'unspecified',
-                    conditions: values.map(condition => ({ type: condition.type, parameters: copy(condition.param || []),
-                        ...(Object.hasOwn(condition, 'count') ? { count: condition.count } : {}) })),
+                    && value.some(condition => /^QUEST_(?:CONTENT|COND)_/.test(condition?.[fields.conditions.type]))).map(([field, values]) => ({
+                    source_field: field, phase: field === fields.conditions.finish ? 'finish' : field === fields.conditions.fail ? 'fail' : 'unspecified',
+                    conditions: values.map(condition => ({ type: condition[fields.conditions.type], parameters: copy(condition[fields.conditions.params] || []),
+                        ...(Object.hasOwn(condition, fields.conditions.count) ? { count: condition[fields.conditions.count] } : {}) })),
                 }));
                 item.data.state_dependencies = item.data.condition_evidence.flatMap(group => group.conditions.flatMap(condition => {
                     if (!/^QUEST_(?:CONTENT_QUEST|COND)_STATE_(?:EQUAL|NOT_EQUAL)$/.test(condition.type)) return [];
@@ -388,8 +402,8 @@ function buildMaps(language, input) {
                 }));
                 if (step[fields.questOrder] !== undefined) item.data.order = step[fields.questOrder];
                 item.source.fields = [sourceField, fields.questId];
-                relation(item, 'quest', '', quest.id, 'tasks'); relation(item, 'quest_step', '', questId, 'quest_step');
-                const p = execution.param || [], ids = value => typeof value === 'string' && /^\d+(?:;\d+)*$/.test(value) ? value.split(';').map(Number) : [];
+                relation(item, 'quest', '', quest[fields.parentQuestId], 'tasks'); relation(item, 'quest_step', '', questId, 'quest_step');
+                const p = parameters, ids = value => typeof value === 'string' && /^\d+(?:;\d+)*$/.test(value) ? value.split(';').map(Number) : [];
                 const targetKind = { CHANGE_MAP_AREA_STATE: 'map_area', CHANGE_SCENE_LEVEL_TAG: 'level_tag', SET_MAP_LAYER_UNLOCK_STATE: 'layer', SHOW_MAP_LAYER_GROUP: 'layer_group', SET_LIMIT_REGION_STATE: 'limit_region', SET_OPEN_STATE: 'open_state', SET_OPEN_STATE_V2: 'open_state' }[action];
                 if (targetKind) {
                     item.data.target_ids = ids(p[0]);

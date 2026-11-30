@@ -88,7 +88,44 @@ test('point class values calibrate independently of their spelling, with verifie
     delete points[45].$type;
     assert.throws(() => schema.pointClasses(source), /Missing or ambiguous/);
     points[45].gadgetId = 0;
-    assert.throws(() => schema.pointClasses(source), /Invalid map point class witness/);
+    assert.throws(() => schema.pointClasses(source), /Cannot resolve field maps.point.dictionary/);
+});
+
+test('nested point and quest execution keys reach real catalogue consumers after arbitrary renaming', () => {
+    const original = input();
+    original.bins['Quest/353'][FIELDS.quests][1].finishCond = [{ type: 'QUEST_CONTENT_QUEST_STATE_EQUAL', param: [35302, 3], count: 1 }];
+    const expected = buildMaps('EN', original);
+    for (const prefix of ['nested_a', 'nested_b']) {
+        const source = input();
+        source.bins = structuredClone(original.bins);
+        // input() accessors close over its original bins object.
+        source.bin = file => source.bins[file] || {};
+        const names = Object.fromEntries(['points', 'gadgetId', 'pos', 'x', 'y', 'z', 'type', 'param', 'id', 'finishCond', 'failCond', 'count'].map((key, i) => [key, `${prefix}_${i}`]));
+        for (const [file, bin] of Object.entries(source.bins)) if (/^(Scene\/Point|Quest)\//.test(file)) visit(bin, row => {
+            for (const key of Object.keys(row)) if (names[key]) { row[names[key]] = row[key]; delete row[key]; }
+        });
+        const reverse = Object.fromEntries(Object.entries(names).map(([a, b]) => [b, a]));
+        assert.deepEqual(normalize(buildMaps('EN', source), reverse), expected);
+        const event = buildMaps('EN', source)['quest-event-35311-finish-0'];
+        assert.equal(event.data.parent_quest_id, 353);
+        assert.deepEqual(event.data.target_ids, [2]);
+        assert.equal(event.data.state_dependencies[0].quest_id, 35302);
+        assert.equal(event.data.condition_evidence[0].phase, 'finish');
+        assert.deepEqual(buildMaps('EN', source)['point-3-45'].data.position, { x: 1638.538, y: 194.375, z: -2666.921 });
+    }
+});
+
+const negativeNested = {
+    'duplicate point dictionary': source => { for (const file of ['Scene/Point/scene3_point', 'Scene/Point/scene1006_point']) source.bins[file].duplicate = source.bins[file].points; },
+    'missing point witness': source => { delete source.bins['Scene/Point/scene3_point'].points[45]; },
+    'duplicate point axis': source => { visit(source.bins, row => { if (Object.hasOwn(row, 'x')) row.duplicate = row.x; }); },
+    'duplicate class discriminator': source => { const points = source.bins['Scene/Point/scene3_point'].points; points[45].$type = points[21].$type; },
+    'duplicate execution list': source => { const step = source.bins['Quest/353'][FIELDS.quests][0]; step.duplicate = step[FIELDS.fail]; },
+    'missing execution parameters': source => { delete source.bins['Quest/353'][FIELDS.quests][0][FIELDS.fail][0].param; },
+};
+for (const [label, mutate] of Object.entries(negativeNested)) test(`nested negative probe: ${label}`, () => {
+    const source = input(); mutate(source);
+    assert.throws(() => buildMaps('EN', source), /Cannot resolve|ambiguous map point class/);
 });
 
 test('native atlas and label resource joins use inferred current-table keys', () => {

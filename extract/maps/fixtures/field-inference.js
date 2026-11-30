@@ -36,6 +36,8 @@ const bins = {
     } },
     'Quest/353': { id: 353, [FIELDS.quests]: [
         { [FIELDS.questId]: 35302, [FIELDS.questName]: 3726907551, [FIELDS.questOrder]: 3,
+            failCond: [{ type: 'QUEST_CONTENT_LUA_NOTIFY', param: [0, 0], count: 1 }],
+            finishCond: [{ type: 'QUEST_CONTENT_SKILL', param: [10067, 0] }],
             [FIELDS.fail]: [{ type: 'QUEST_EXEC_ROLLBACK_QUEST', param: ['35302'] }] },
         { [FIELDS.questId]: 35311, [FIELDS.finish]: [{ type: 'QUEST_EXEC_SET_OPEN_STATE', param: ['2', '1'] },
             { type: 'QUEST_EXEC_SET_OPEN_STATE', param: ['1', '1'] }] },

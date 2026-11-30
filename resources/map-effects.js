@@ -1,8 +1,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
-const { evidence, read, hash, assetKey } = require('./map-evidence');
-const { parseIndex } = require('./miliastra');
+const { evidence, read, assetKey } = require('./map-evidence');
+const { parserCode, verifyParserCode } = require('./parser-code');
+const { parseIndex } = require('./resource-index');
 const { graph } = require('../extract/maps/native-effects');
 const { decodeLevelMap, mapProjection } = require('../extract/maps/base');
 const { fogMaterialFormats } = require('../extract/maps/fog');
@@ -15,7 +16,7 @@ const shaders = {
     fog: '214a562537432aeea0d1da970171e520988f96b7580060ecaecd8ec3e539e8b6',
 };
 const codeFiles = () => [__filename, require.resolve('../extract/maps/native-effects'), require.resolve('../extract/maps/base'),
-    require.resolve('../extract/maps/fog'), require.resolve('../extract/maps/atlas'), require.resolve('./map-evidence')];
+    require.resolve('../extract/maps/fog'), require.resolve('../extract/maps/atlas'), require.resolve('./map-evidence'), require.resolve('./resource-index')];
 const parameters = m => Object.fromEntries([...m.decoded.floats, ...m.decoded.colors].map(v => [v.name, v.value]));
 function buildCache(plan) {
     const proof = evidence();
@@ -137,8 +138,7 @@ function buildCache(plan) {
             fog: { geometry: projectGeometry(geometry(transform(target(fog, 'gameObject'))), scene, projections) },
             sources: { controller: controllerObject.source, formats, stencil: fp._Stencil } }, controllerObject);
     }
-    for (const file of codeFiles()) proof.remember(hash(file));
-    return { schema: 1, profile: PROFILE, plan, inputs: [...proof.inputs.values()], records, diagnostics };
+    return { schema: 1, profile: PROFILE, parserCode: parserCode(codeFiles()), plan, inputs: [...proof.inputs.values()], records, diagnostics };
 }
 function prepare(options) {
     const { output, ...plan } = options; const cache = buildCache(plan);
@@ -147,6 +147,7 @@ function prepare(options) {
 }
 function readResourceCache(file) {
     const cache = read(file); assert.equal(cache.profile, PROFILE); assert.equal(cache.schema, 1);
+    verifyParserCode(cache, codeFiles(), 'map effects');
     const rebuilt = buildCache(cache.plan); assert.deepEqual(cache, rebuilt, 'Stale or modified map effects cache'); return cache;
 }
 module.exports = { prepare, buildCache, readResourceCache };

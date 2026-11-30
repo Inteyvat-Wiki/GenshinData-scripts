@@ -1,8 +1,16 @@
 const assert = require('node:assert/strict');
-const shaderProfiles = {
-    mask: 'e7295659de2643083505deaed1245ab04ec1dddf47489e96d282861974e805fe',
-    rim: '9f7dbb0fa6cf4c4c56b32961d085f0da17065bc538655684bf172c265434d418',
-};
+const shaderProfiles = [
+    {
+        mask: 'e7295659de2643083505deaed1245ab04ec1dddf47489e96d282861974e805fe',
+        rim: '9f7dbb0fa6cf4c4c56b32961d085f0da17065bc538655684bf172c265434d418',
+    },
+    {
+        // The serialized states and complete D3D11 program blocks are identical
+        // to the first profile. The other platform's blocks changed in 7.2.
+        mask: 'd4247b980bbee3976a8bb4030662e93e499f1304afdd667c716adfe6707d0e59',
+        rim: '6485c9365b19f8a56995a8a39e5d1488b6383bc56486f8ffc02a52dd1b828911',
+    },
+];
 function projectBoundaryGeometry(geometry, sceneId, projections = {}) {
     if (!projections[sceneId] || !geometry?.corners) return null;
     assert.equal(geometry.coordinateSpace, 'prefab-ui');
@@ -67,11 +75,12 @@ function buildNativeBoundaries(cache, { limitRegions, projections }) {
         const maskCandidates = cache.images.filter(image => image.imageObject !== component.id).filter(image => {
             const chain = parents(objects.get(image.rectTransform)); return chain && target(chain.at(-1), 'gameObject')?.id === root.id;
         });
-        if (!mesh || maskCandidates.length !== 1 || shader?.source.sha256 !== shaderProfiles.rim) {
+        const profile = shaderProfiles.find(profile => profile.rim === shader?.source.sha256);
+        if (!mesh || maskCandidates.length !== 1 || !profile) {
             diagnostics.push({ object: component.id, code: 'boundary-geometry-or-shader-unresolved' }); continue;
         }
         const mask = maskCandidates[0], maskMaterial = objects.get(mask.material?.id), maskShader = target(maskMaterial, 'shader');
-        if (maskShader?.source.sha256 !== shaderProfiles.mask) { diagnostics.push({ object: mask.id, code: 'boundary-mask-shader-unresolved' }); continue; }
+        if (maskShader?.source.sha256 !== profile.mask) { diagnostics.push({ object: mask.id, code: 'boundary-mask-shader-unresolved' }); continue; }
         assert(mesh.indices.length % 3 === 0 && mesh.subMeshes.every(sub => sub.topology === 'Triangles'));
         assert(mesh.uv0.length === mesh.vertexCount * 2 && mesh.colors.length === 0, 'Unsupported boundary vertex attributes');
         const floats = Object.fromEntries(material.decoded.floats.map(value => [value.name, value.value]));

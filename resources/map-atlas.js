@@ -4,17 +4,15 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const resources = require('@inteyvat-wiki/resource-tools');
 const maps = require('./maps');
+const { parserCode } = require('./parser-code');
 const supported = new Set(['GameObject', 'Transform', 'RectTransform', 'MonoBehaviour', 'MonoScript', 'Material', 'Shader', 'Mesh', 'Sprite', 'Texture2D']);
 const identity = entry => `${path.resolve(entry.Source)}\0${entry.Offset}\0${entry.PathID}`;
 const hashFile = file => { const bytes = fs.readFileSync(file); return { file: path.resolve(file), bytes: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex') }; };
 function parserInputs() {
-    return [__filename, require.resolve('../extract/maps/atlas'), require.resolve('../extract/maps/schema'),
-        require.resolve('../extract/field-inference')].map(hashFile);
+    return parserCode([__filename, require.resolve('../extract/maps/atlas'), require.resolve('../extract/maps/schema'),
+        require.resolve('../extract/field-inference')]);
 }
-function rectangularImages(cache) {
-    const objects = new Map(cache.objects.map(object => [object.id, object]));
-    return cache.images.filter(image => !objects.get(image.imageObject)?.decoded?.mesh);
-}
+const { rectangularImages } = maps;
 // The Container in this GI asset-map revision is the signed middle MD5 word of
 // the zero-padded asset path. A hash is only a discovery hint: actual root object
 // names are checked below, so collisions cannot establish game associations.
@@ -65,9 +63,9 @@ function prepareAtlas({ data, mapAreaConfigs, sources = [], prefabPaths = [], ro
         assert(relative.startsWith('..') || path.isAbsolute(relative), 'Atlas output overlaps source directory');
     }
     fs.mkdirSync(output);
-    const discoveryInputs = parserInputs();
+    const discoveryInputs = [];
     const references = referenceIndexReport && require('./map-reference-index').referenceIndex(referenceIndexReport, blockRoots);
-    if (references) discoveryInputs.push(...references.inputs, hashFile(require.resolve('./map-reference-index')));
+    if (references) discoveryInputs.push(...references.inputs);
     if (prefabPaths.length) {
         assert(assetMap, 'Prefab discovery requires an exact asset map');
         const filename = path.join(output, 'prefab-candidates.json');
@@ -182,11 +180,11 @@ function prepareAtlas({ data, mapAreaConfigs, sources = [], prefabPaths = [], ro
         }
     }
     const file = path.join(output, 'map-resources.json');
-    const result = maps.buildCache({ reports, inventories, imageReports, texturePayloadReports, meshReports, spriteReports, output: file });
+    const result = maps.buildCache({ reports, inventories, imageReports, texturePayloadReports, meshReports, spriteReports,
+        rectangularImagesOnly: true, output: file });
     // RectTransform is a layout frame for MeshImage, not its drawable geometry.
     // Retain the component, mesh and texture assets, but never advertise its
     // rectangular frame as a 2D image placement to the semantic atlas builder.
-    result.images = rectangularImages(result);
     result.inputs.push(...discoveryInputs, hashFile(path.join(output, 'roots.json')));
     result.discovery = { expectedPrefabPaths: prefabPaths, missingRootNames: [...expectedNames].filter(name => !roots.some(root => root.Name === name)),
         boundaryRootNames: roots.filter(root => boundaryNames.has(root.Name)).map(root => root.Name) };

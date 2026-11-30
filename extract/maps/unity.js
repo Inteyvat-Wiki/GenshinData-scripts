@@ -76,10 +76,14 @@ function decodeObject(bytes, metadata, script) {
         } else if (['Image', 'SmoothMaskClipableImage', 'SmoothMaskClippableMeshImage'].includes(script.className)) {
             assert.equal(r.offset, 32, 'Unsupported map Image base');
             const meshImage = script.className === 'SmoothMaskClippableMeshImage';
-            assert.equal(bytes.length, meshImage ? 252 : 240, 'Unsupported map Image layout');
+            const trailingMeshWord = meshImage && bytes.length === 256;
+            assert.equal(bytes.length, meshImage ? (trailingMeshWord ? 256 : 252) : 240, 'Unsupported map Image layout');
             value.material = r.pointer(); r.take(4); value.color = r.vector(4);
             r.take(136); value.sprite = r.pointer(); r.take(28);
             if (meshImage) value.mesh = r.pointer();
+            // The 7.2 MapBack boundary keeps the same mesh PPtr at offset 240
+            // and appends a zero word. Its meaning is not needed to resolve it.
+            if (trailingMeshWord) assert.equal(r.int(), 0, 'Unsupported map mesh Image trailing word');
         } else if (script.className === 'MonoLocalizedText' && script.namespace === 'MoleMole') {
             assert.equal(r.offset, 32, 'Unsupported localized text base');
             value.textKey = r.string();
@@ -130,7 +134,21 @@ function softEdgeAlpha(u, v, { enabled, strength }) {
 // offsets. The caller projects these UI coordinates only after calibrating its map.
 function rectCorners(rect, ancestors = []) {
     assert.equal(rect.type, 'RectTransform');
-    assert.deepEqual(rect.anchorMin, rect.anchorMax, 'Stretched RectTransform needs parent layout evaluation');
+    const equalVector = (a, b) => Array.isArray(a) && a.length === b.length && a.every((value, index) => value === b[index]);
+    if (!equalVector(rect.anchorMin, rect.anchorMax)) {
+        const [parent, ...above] = ancestors;
+        // Full stretch + zero sizeDelta with coincident pivots and no relative
+        // transform: the child occupies exactly the fixed-size parent's rect.
+        // Other stretched layouts still require a resolved runtime host.
+        assert(parent?.type === 'RectTransform' && equalVector(parent.anchorMin, parent.anchorMax)
+            && parent.size.every(value => Number.isFinite(value) && value > 0) && equalVector(parent.pivot, [0.5, 0.5])
+            && equalVector(rect.anchorMin, [0, 0]) && equalVector(rect.anchorMax, [1, 1])
+            && equalVector(rect.size, [0, 0]) && equalVector(rect.pivot, [0.5, 0.5])
+            && equalVector(rect.anchoredPosition, [0, 0]) && equalVector(rect.position, [0, 0, 0])
+            && equalVector(rect.scale, [1, 1, 1]) && equalVector(rect.rotation, [0, 0, 0, 1]),
+        'Stretched RectTransform needs parent layout evaluation');
+        return rectCorners(parent, above);
+    }
     assert(rect.size.every(value => value >= 0), 'Negative RectTransform size');
     const points = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => [(u - rect.pivot[0]) * rect.size[0], (v - rect.pivot[1]) * rect.size[1], 0]);
     for (const transform of [rect, ...ancestors]) {

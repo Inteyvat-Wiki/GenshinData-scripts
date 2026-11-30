@@ -4,8 +4,10 @@ export type ResourceCache = Record<string, unknown>;
 export interface FileResult { file: string; [key: string]: unknown }
 export interface ToolOptions { studio: string; output: string; timeoutMs?: number; dotnet?: string; game?: string }
 export interface AssetEntry { Source: string; Offset: number; PathID: string; Type: string; Name?: string; Container?: string }
-export interface WorldAreasOptions extends ToolOptions { sourceRoot: string; map?: string; assetMap?: string; game?: string }
-export interface MapAreaConfigsOptions extends ToolOptions { map?: string; assetMap?: string }
+/** Select an explicit client block tree when the inventory contains both base and patch. */
+export interface ClientMapBlockOptions { clientBlockRoot?: string }
+export interface WorldAreasOptions extends ToolOptions, ClientMapBlockOptions { sourceRoot: string; map?: string; assetMap?: string; game?: string }
+export interface MapAreaConfigsOptions extends ToolOptions, ClientMapBlockOptions { map?: string; assetMap?: string }
 export interface MapIconsOptions extends ToolOptions { sourceRoot: string; map: string; game?: string }
 export interface MapsOptions extends ToolOptions { sources: string[]; roots: AssetEntry[]; game?: string; maxObjects?: number; maxRounds?: number; dotnet?: string }
 export interface MapAtlasOptions extends ToolOptions {
@@ -37,22 +39,24 @@ export interface NamedImageOptions { sourceRoot: string; mapFile: string; output
 
 export namespace worldAreas {
     function prepare(options: WorldAreasOptions): FileResult;
-    function buildCache(options: { sourceRoot: string; mapFile: string; indexReportFile: string; rawReportFile: string; output: string }): ResourceCache;
+    function buildCache(options: ClientMapBlockOptions & { sourceRoot: string; mapFile: string; indexReportFile: string; rawReportFile: string; output: string }): ResourceCache;
     function readResourceCache(file: string): ResourceCache;
 }
 export namespace mapAreaConfigs {
     function prepare(options: MapAreaConfigsOptions): FileResult;
-    function buildCache(options: { mapFile: string; indexReportFile: string; rawReportFile: string; output: string }): ResourceCache;
+    function buildCache(options: ClientMapBlockOptions & { mapFile: string; indexReportFile: string; rawReportFile: string; output: string }): ResourceCache;
     function readResourceCache(file: string): ResourceCache;
 }
 export namespace mapIcons {
+    /** Recompute selection after a parser update; raw extraction reports remain immutable. */
+    function buildSelection(sourceRoot: string): ResourceCache;
     function prepare(options: MapIconsOptions): FileResult;
     function buildCache(options: { selectionFile: string; mapFile: string; rawReportFile: string; imageReportFile: string; output: string }): ResourceCache;
     function readResourceCache(file: string): ResourceCache;
 }
 export namespace maps {
     function prepare(options: MapsOptions): FileResult;
-    function buildCache(options: { reports: string[]; inventories: string[]; imageReports?: string[]; texturePayloadReports?: string[]; meshReports?: string[]; spriteReports?: string[]; output: string }): ResourceCache;
+    function buildCache(options: { reports: string[]; inventories: string[]; imageReports?: string[]; texturePayloadReports?: string[]; meshReports?: string[]; spriteReports?: string[]; rectangularImagesOnly?: boolean; output: string }): ResourceCache;
     function readResourceCache(file: string): ResourceCache;
 }
 export namespace mapAtlas { function prepareAtlas(options: MapAtlasOptions): FileResult }

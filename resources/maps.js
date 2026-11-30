@@ -3,9 +3,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const resources = require('@inteyvat-wiki/resource-tools');
+const { parserCode, verifyParserCode } = require('./parser-code');
 const { decodeObject, objectPointers, mapMaterialParameters, rectCorners } = require('../extract/maps/unity');
 const schema = 1;
 const supported = new Set(['GameObject', 'Transform', 'RectTransform', 'MonoBehaviour', 'MonoScript', 'Material', 'Shader', 'Mesh', 'Sprite', 'Texture2D']);
+// Both direct graphs and atlas discovery use the same decoded-cache contract.
+const codeFiles = () => [__filename, require.resolve('../extract/maps/unity'),
+    require.resolve('./map-atlas'), require.resolve('./map-reference-index'),
+    require.resolve('../extract/maps/atlas'), require.resolve('../extract/maps/schema'), require.resolve('../extract/field-inference'),
+    require.resolve('./map-evidence'), require.resolve('./resource-index')];
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 function identity(entry) { return `${path.resolve(entry.Source)}\0${entry.Offset}\0${entry.PathID}`; }
 function sourceName(source) { return source.replaceAll('\\', '/').split('/').at(-1).toLowerCase(); }
@@ -235,7 +241,12 @@ function attachImages(source, parsed, imageReports, texturePayloadReports = []) 
     }
     return { inputs, assets: [...images].map(([key, png]) => ({ id: publicId(source.objects.get(key).entry), entry: source.objects.get(key).entry, png })) };
 }
-function buildCache({ reports, inventories, imageReports = [], texturePayloadReports = [], meshReports = [], spriteReports = [], output }) {
+function rectangularImages(cache) {
+    const objects = new Map(cache.objects.map(object => [object.id, object]));
+    return cache.images.filter(image => !objects.get(image.imageObject)?.decoded?.mesh);
+}
+function buildCache({ reports, inventories, imageReports = [], texturePayloadReports = [], meshReports = [], spriteReports = [], rectangularImagesOnly = false, output }) {
+    assert.equal(typeof rectangularImagesOnly, 'boolean');
     assert(Array.isArray(reports) && reports.length, 'Specify serialized extraction reports');
     assert(Array.isArray(inventories) && inventories.length, 'Specify inspection reports');
     const source = loadSources(reports, inventories), parsed = decodeSources(source);
@@ -254,8 +265,10 @@ function buildCache({ reports, inventories, imageReports = [], texturePayloadRep
             (report.format === 'mesh' ? meshes : sprites).push({ id: object.id, entry: object.entry, source: { file: resource.file, bytes: resource.bytes, sha256: resource.sha256 }, geometry });
         }
     }
-    const parser = fileHash(path.join(__dirname, '../extract/maps/unity.js'));
-    const cache = { schema, parser: 'gi-map-unity-2017-v1', inputs: [...new Map([...source.inputs, ...imageData.inputs, ...meshInputs, parser, fileHash(__filename)].map(input => [input.file, input])).values()], objects: parsed.objects, images: parsed.images, imageAssets: imageData.assets, meshes, sprites, labels: parsed.labels, diagnostics: parsed.diagnostics };
+    const plan = { reports, inventories, imageReports, texturePayloadReports, meshReports, spriteReports, rectangularImagesOnly };
+    const cache = { schema, parser: 'gi-map-unity-2017-v1', parserCode: parserCode(codeFiles()), plan,
+        inputs: [...new Map([...source.inputs, ...imageData.inputs, ...meshInputs].map(input => [input.file, input])).values()], objects: parsed.objects,
+        images: rectangularImagesOnly ? rectangularImages(parsed) : parsed.images, imageAssets: imageData.assets, meshes, sprites, labels: parsed.labels, diagnostics: parsed.diagnostics };
     fs.writeFileSync(output, JSON.stringify(cache, null, 2) + '\n', { flag: 'wx' });
     return cache;
 }
@@ -263,6 +276,7 @@ function readResourceCache(file) {
     const cache = JSON.parse(fs.readFileSync(file, 'utf8'));
     assert.equal(cache.schema, schema, 'Rebuild map resources for this parser');
     assert.equal(cache.parser, 'gi-map-unity-2017-v1');
+    verifyParserCode(cache, codeFiles(), 'map resources');
     for (const input of cache.inputs) verify(input);
     assert(Array.isArray(cache.objects) && Array.isArray(cache.images) && Array.isArray(cache.diagnostics), 'Invalid map resource manifest');
     return cache;
@@ -302,7 +316,7 @@ function prepare({ sources, roots, output, studio, game = 'GI', maxObjects = 512
     const cache = buildCache({ reports, inventories: [inventoryFile], output: filename });
     return { file: filename, objects: cache.objects.length, diagnostics: cache.diagnostics.length };
 }
-module.exports = { prepare, buildCache, readResourceCache, loadSources, decodeSources, publicId };
+module.exports = { prepare, buildCache, readResourceCache, loadSources, decodeSources, publicId, rectangularImages };
 if (require.main === module) {
     const [command, filename] = process.argv.slice(2);
     assert(['prepare', 'build'].includes(command) && filename && process.argv.length === 4, 'Usage: node resources/maps.js prepare|build PLAN.json');

@@ -27,9 +27,23 @@ test('map manifest verifies source, extraction metadata and raw object identity'
     assert.equal(cache.objects.length, 1);
     assert.equal(cache.objects[0].entry.PathID, '-9007199254740999');
     assert.equal(cache.objects[0].decoded.active, true);
+    assert(cache.parserCode.some(input => input.path === 'resources/maps.js'));
+    assert(cache.inputs.every(input => !input.file.endsWith('.js')));
+    assert.deepEqual(cache.plan.reports, [f.report]);
     assert.equal(readResourceCache(f.output).objects.length, 1);
     fs.appendFileSync(f.data, 'changed');
     assert.throws(() => readResourceCache(f.output), /Stale map resource/);
+});
+
+test('decoded caches reject missing and modified parser evidence before reuse', t => {
+    const f = fixture(t), cache = buildCache({ reports: [f.report], inventories: [f.inspection], output: f.output });
+    const changed = structuredClone(cache);
+    changed.parserCode[0].sha256 = '0'.repeat(64);
+    fs.writeFileSync(f.output, JSON.stringify(changed));
+    assert.throws(() => readResourceCache(f.output), /Rebuild map resources/);
+    delete changed.parserCode;
+    fs.writeFileSync(f.output, JSON.stringify(changed));
+    assert.throws(() => readResourceCache(f.output), /Rebuild map resources/);
 });
 test('public resource IDs survive installation moves and preserve exact object identity', () => {
     const entry = { Source: 'D:\\game\\blocks\\00\\01234567.blk', Offset: 100, Type: 'Sprite', PathID: '-9007199254740999' };

@@ -2,12 +2,25 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const PROFILE = 'level-tag-groups-7.1-v1';
 const SHA256 = '87ecf6c68d6bb02e5e1871e2d75882d17a1b9acb438516fd8472cb432fab0d72';
+const PROFILE_72 = 'level-tag-groups-7.2-v1';
+const SHA256_72 = 'a9fb54ca98d6a3e270bfdfdc014a50b4721bf60d1004df19750979a9bc4bc372';
+const PROFILES = new Map([[SHA256, PROFILE], [SHA256_72, PROFILE_72]]);
+
+function profileForPayload(sha256) {
+    const profile = PROFILES.get(sha256);
+    assert(profile, 'Unsupported LevelTagGroups payload; verify a new decoder profile first');
+    return profile;
+}
 
 // Exact client payload profile. The layout/encoding matches all 31 legacy rows
 // (including large IDs), consumes all 71 native rows, and checks membership and
 // initial values. It is NOT a general reader for unverified future revisions.
 function decodeLevelTagGroups(bytes) {
-    assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'), SHA256, 'Unsupported LevelTagGroups payload');
+    const profile = profileForPayload(crypto.createHash('sha256').update(bytes).digest('hex'));
+    return profile === PROFILE_72 ? decodeLevelTagGroups72(bytes) : decodeLevelTagGroups71(bytes);
+}
+
+function decodeLevelTagGroups71(bytes) {
     let cursor = 0;
     const uint = () => { const value = bytes.readUInt32LE(cursor); cursor += 4; return value; };
     assert.equal(uint(), 0xf78e940f);
@@ -37,10 +50,50 @@ function decodeLevelTagGroups(bytes) {
     return rows;
 }
 
+function decodeLevelTagGroups72(bytes) {
+    let cursor = 0;
+    const uint = () => { const value = bytes.readUInt32LE(cursor); cursor += 4; return value; };
+    assert.equal(uint(), 0xb4d296b6, 'Unsupported LevelTagGroups header');
+    const rows = [], ids = new Set(), seen = new Set();
+    while (cursor < bytes.length) {
+        const offset = cursor;
+        assert.equal(bytes.readUInt16LE(cursor), 0x8b21, 'Unsupported LevelTagGroups row'); cursor += 2;
+        const cooldown = ((uint() ^ 0xdd843e5d) >>> 0) - 7;
+        assert([2, 3, 5].includes(cooldown), 'Unknown LevelTagGroups cooldown');
+        // One initial tag and three serialized group slots in the verified payload.
+        assert.equal(uint(), 0xf6ecbdea, 'Unknown LevelTagGroups initial count');
+        const initial = [uint() - 0x2659b0da];
+        assert.equal(uint(), 0x3d1baa33, 'Unknown LevelTagGroups slot count');
+        const groups = [];
+        for (let i = 0; i < 3; i++) {
+            const flag = bytes[cursor++];
+            if (flag === 0x63) continue;
+            assert.equal(flag, 0x62, 'Unknown LevelTagGroups group marker');
+            const count = (uint() ^ 0x3f83685e) >>> 0;
+            assert(count > 0 && count < 1000);
+            const members = Array.from({ length: count }, () => ((uint() - 0xab294107) ^ 0x18d0f) >>> 0);
+            for (const member of members) {
+                assert(member > 0 && !seen.has(member), 'Invalid or repeated LevelTagGroups member');
+                seen.add(member);
+            }
+            groups.push(members);
+        }
+        const id = ((uint() - 0xd64b3f00) ^ 0x17) >>> 0;
+        assert(id > 0 && !ids.has(id), 'Invalid or repeated LevelTagGroups ID');
+        ids.add(id);
+        assert(groups.length === initial.length && groups.every((members, i) => members.includes(initial[i])));
+        rows.push({ id, groups, initial, cooldown, offset, bytes: cursor - offset });
+    }
+    assert.equal(cursor, bytes.length, 'LevelTagGroups trailing bytes');
+    assert.equal(rows.length, 76, 'Unexpected LevelTagGroups record count');
+    return rows;
+}
+
 // Normalized metadata only; no story names or front-end IDs are used here.
 // A missing image index is resolved only for a single native index-0 image
 // group. Multi-image controllers retain their unresolved selection semantics.
 function annotateLevelTagStates(records, cache) {
+    const profile = cache.parser || PROFILE;
     const values = Object.values(records), byTag = new Map();
     for (const event of values.filter(record => record.kind === 'quest_event' && record.data.action === 'QUEST_EXEC_CHANGE_SCENE_LEVEL_TAG')) {
         // One shipped action contains leading whitespace (" 144"). Numeric
@@ -76,7 +129,7 @@ function annotateLevelTagStates(records, cache) {
         const targets = new Set(series.members.map(id => `level-tag-${id}`));
         if (values.some(record => (record.kind === 'map_trigger' || record.kind === 'quest_event' && record.data.action !== 'QUEST_EXEC_CHANGE_SCENE_LEVEL_TAG')
             && record.relations.some(link => link.role === 'target' && (targets.has(link.id) || link.id === area.id)))) continue;
-        area.data.level_tag_state = { profile: PROFILE, series_id: series.series, group_index: series.group,
+        area.data.level_tag_state = { profile, series_id: series.series, group_index: series.group,
             members: series.members, visible_tags: tags.map(tag => tag.data.tag_id),
             initial_visible: tags.some(tag => tag.data.tag_id === series.initial), image_index: 0,
             image_binding: 'sole-native-group', source_sha256: cache.source.sha256 };
@@ -87,9 +140,9 @@ function annotateLevelTagStates(records, cache) {
         const series = byTag.get(ids[0]); if (!series) continue;
         const match = /^quest-event-(\d+)-(finish|fail)-(\d+)$/.exec(event.id);
         assert(match && Number(match[1]) === event.data.quest_id && match[2] === event.data.phase, 'Invalid level-tag event identity');
-        event.data.level_tag_change = { profile: PROFILE, series_id: series.series, group_index: series.group,
+        event.data.level_tag_change = { profile, series_id: series.series, group_index: series.group,
             tag_id: ids[0], execution_order: Number(match[3]) };
     }
     return records;
 }
-module.exports = { PROFILE, SHA256, decodeLevelTagGroups, annotateLevelTagStates };
+module.exports = { PROFILE, SHA256, PROFILE_72, SHA256_72, profileForPayload, decodeLevelTagGroups, decodeLevelTagGroups72, annotateLevelTagStates };

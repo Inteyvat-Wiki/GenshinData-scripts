@@ -2,8 +2,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const tools = require('@inteyvat-wiki/resource-tools');
+const { parserCode, verifyParserCode } = require('./parser-code');
 const maps = require('./maps');
-const { read, hash, verify, evidence } = require('./map-evidence');
+const { read, verify, evidence } = require('./map-evidence');
 const { decodeObject } = require('../extract/maps/unity');
 const { decodeMapScript } = require('../extract/maps/base');
 const { decodeSceneScript, sceneGroups } = require('../extract/maps/scene-entry');
@@ -64,8 +65,7 @@ function buildCache({ sceneTableFile, sceneMapFile, reportFiles, inventoryFiles,
     const source = maps.loadSources(reportFiles, inventoryFiles);
     for (const input of source.inputs) e.remember(input);
     const entries = linkEntries(rows, candidates.entries, source);
-    for (const file of codeFiles()) e.remember(hash(file));
-    const cache = { schema: 1, parser: 'gi-scene-map-entries-7.1-v1', inputs: [...e.inputs.values()],
+    const cache = { schema: 1, parser: 'gi-scene-map-entries-7.1-v1', parserCode: parserCode(codeFiles()), inputs: [...e.inputs.values()],
         plan: { sceneTableFile, sceneMapFile, reportFiles, inventoryFiles }, entries };
     if (output) fs.writeFileSync(output, JSON.stringify(cache, null, 2) + '\n', { flag: 'wx' });
     return cache;
@@ -73,7 +73,7 @@ function buildCache({ sceneTableFile, sceneMapFile, reportFiles, inventoryFiles,
 function readResourceCache(file) {
     const cache = read(file); assert.equal(cache.schema, 1); assert.equal(cache.parser, 'gi-scene-map-entries-7.1-v1');
     for (const input of cache.inputs) verify(input);
-    for (const file of codeFiles()) assert(cache.inputs.some(input => path.resolve(input.file) === file && input.sha256 === hash(file).sha256), 'Rebuild scene-map entry cache for current parser');
+    verifyParserCode(cache, codeFiles(), 'scene-map entry');
     assert.deepEqual(cache.entries, buildCache(cache.plan).entries); return cache;
 }
 

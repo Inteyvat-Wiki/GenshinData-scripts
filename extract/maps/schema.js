@@ -6,6 +6,8 @@ const { resolveField, resolveRow } = require('../field-inference');
 // the current table/source. A nonempty family must contain its calibration rows.
 const byId = (rows, label, id) => resolveRow(rows, `${label}:${id}`, row => row.id === id);
 const valueField = (label, row, value) => resolveField(`maps.${label}`, [{ row, value }]);
+const object = value => value && typeof value === 'object' && !Array.isArray(value);
+const near = (value, expected) => Number.isFinite(value) && Math.abs(value - expected) < .001;
 
 function worldAreaFields(rows) {
     if (!rows.length) return {};
@@ -36,7 +38,7 @@ function layerFields(rows) {
     return { floor: valueField('layer.floor', byId(rows, 'MapLayer', 3110103), 3110102) };
 }
 function pointFields(input) {
-    const points = input.bin('Scene/Point/scene3_point').points;
+    const points = input.bin('Scene/Point/scene3_point')[pointStructure(input).points];
     return {
         pointFloor: valueField('point.layer', points?.[1304], 3460401),
         pointArea: resolveField('maps.point.subarea', [
@@ -47,11 +49,11 @@ function pointFields(input) {
         ]),
     };
 }
-function pointClasses(input) {
+function pointWitnesses() {
     // Independently named classes in cbe446c9e60, matched by scene/point,
     // gadget and position. Coordinates below are the current JSON's rounded
     // representation of the same float32 values (historical error < .001).
-    const witnesses = [
+    return [
         [3, 45, 'domain-entry', 70120008, [1638.538, 194.375, -2666.921]],
         [3, 21, 'domain-exit', 70010002, [2120.139, 204.8979, -1157.901]],
         [3, 8, 'transport', 70110002, [2197.455, 214.8022, -1122.173]],
@@ -63,19 +65,35 @@ function pointClasses(input) {
         [1006, 4, 'domain-quit', 70120004, [166.2599, 81.45801, -22.14835]],
         [1006, 5, 'domain-revive', 70010006, [-32.59365, 1, 53.14494]],
     ];
-    const result = Object.create(null);
-    for (const [scene, id, kind, gadget, position] of witnesses) {
-        const row = input.bin(`Scene/Point/scene${scene}_point`).points?.[id];
-        if (!row || row.gadgetId !== gadget || !['x', 'y', 'z'].every((axis, i) =>
-            Number.isFinite(row.pos?.[axis]) && Math.abs(row.pos[axis] - position[i]) < .001))
-            throw new Error(`Invalid map point class witness: ${scene}/${id}`);
+}
+function pointStructure(input) {
+    const witnesses = pointWitnesses();
+    const scenes = Object.fromEntries([3, 1006].map(id => [id, input.bin(`Scene/Point/scene${id}_point`)]));
+    const points = resolveField('maps.point.dictionary', [3, 1006].map(scene => ({ row: scenes[scene],
+        match: value => object(value) && witnesses.filter(w => w[0] === scene).every(([, id, , gadget]) =>
+            object(value[id]) && Object.values(value[id]).includes(gadget)),
+    })));
+    const rows = witnesses.map(([scene, id, , gadget, position]) => ({ row: scenes[scene][points][id], gadget, position }));
+    const gadget = resolveField('maps.point.gadget', rows.map(w => ({ row: w.row, value: w.gadget })));
+    const position = resolveField('maps.point.position', rows.map(w => ({ row: w.row,
+        match: value => object(value) && w.position.every(n => Object.values(value).some(v => near(v, n))),
+    })));
+    const axes = Object.fromEntries(['x', 'y', 'z'].map((axis, i) => [axis,
+        resolveField(`maps.point.position.${axis}`, rows.map(w => ({ row: w.row[position], match: v => near(v, w.position[i]) }))),
+    ]));
+    return { points, gadget, position, axes };
+}
+function pointClasses(input) {
+    const fields = pointStructure(input), result = Object.create(null);
+    for (const [scene, id, kind] of pointWitnesses()) {
+        const row = input.bin(`Scene/Point/scene${scene}_point`)[fields.points][id];
         if (typeof row.$type !== 'string' || !row.$type || Object.hasOwn(result, row.$type))
             throw new Error(`Missing or ambiguous map point class: ${scene}/${id}`);
         result[row.$type] = kind;
     }
     return result;
 }
-function questFields(input) {
+function questStructure(input) {
     const quest = input.bin('Quest/353');
     // The step's known description selects the row without first assuming its
     // id property. No generic "array of objects" or QUEST_EXEC shape heuristic.
@@ -84,13 +102,35 @@ function questFields(input) {
     const step = resolveRow(quest[quests], 'Quest:353/35302', row => Object.values(row).includes(3726907551));
     const questId = valueField('quest.stepId', step, 35302);
     const finish = resolveRow(quest[quests], 'Quest:353/35311', row => row[questId] === 35311);
+    const specs = [[step, [['QUEST_EXEC_ROLLBACK_QUEST', ['35302']]]],
+        [finish, [['QUEST_EXEC_SET_OPEN_STATE', ['2', '1']], ['QUEST_EXEC_SET_OPEN_STATE', ['1', '1']]]]];
+    const lists = specs.map(([row, expected], i) => resolveField(`maps.quest.${i ? 'finish' : 'fail'}Exec`, [{ row,
+        match: value => Array.isArray(value) && value.length === expected.length && value.every((unit, index) =>
+            object(unit) && Object.keys(unit).length === 2 && expected[index].every(v => Object.values(unit).some(x => isDeepStrictEqual(x, v)))),
+    }]));
+    const executions = specs.flatMap(([row, expected], i) => expected.map(([type, params], j) => ({ row: row[lists[i]][j], type, params })));
+    // Conditions are a different structure: calibrate independently, never
+    // reuse execution keys merely because one revision spells them alike.
+    const conditions = [['QUEST_CONTENT_LUA_NOTIFY', [0, 0]], ['QUEST_CONTENT_SKILL', [10067, 0]]];
+    const conditionLists = conditions.map(([type, params]) => resolveField('maps.quest.conditionList', [{ row: step,
+        match: value => Array.isArray(value) && value.length === 1 && object(value[0])
+            && Object.values(value[0]).includes(type) && Object.values(value[0]).some(v => isDeepStrictEqual(v, params)),
+    }]));
+    const conditionRows = conditionLists.map(key => step[key][0]);
     return { quests, questId, questName: valueField('quest.description', step, 3726907551),
         questOrder: valueField('quest.order', step, 3),
-        fail: valueField('quest.failExec', step, [{ type: 'QUEST_EXEC_ROLLBACK_QUEST', param: ['35302'] }]),
-        finish: valueField('quest.finishExec', finish, [
-            { type: 'QUEST_EXEC_SET_OPEN_STATE', param: ['2', '1'] },
-            { type: 'QUEST_EXEC_SET_OPEN_STATE', param: ['1', '1'] },
-        ]) };
+        fail: lists[0], finish: lists[1], parentQuestId: valueField('quest.parentId', quest, 353),
+        executionType: resolveField('maps.quest.executionType', executions.map(w => ({ row: w.row, value: w.type }))),
+        executionParams: resolveField('maps.quest.executionParams', executions.map(w => ({ row: w.row, value: w.params }))),
+        conditions: { fail: conditionLists[0], finish: conditionLists[1],
+            type: resolveField('maps.quest.conditionType', conditions.map(([value], i) => ({ row: conditionRows[i], value }))),
+            params: resolveField('maps.quest.conditionParams', conditions.map(([, value], i) => ({ row: conditionRows[i], value }))),
+            count: valueField('quest.conditionCount', conditionRows[0], 1) },
+    };
+}
+function questFields(input) {
+    const { parentQuestId, executionType, executionParams, conditions, ...fields } = questStructure(input);
+    return fields;
 }
 function regionFields(input) {
     const row = input.bin('MultilayerMapRegion/31101');
@@ -108,4 +148,4 @@ function npcConditionFields(input) {
         row => Object.values(row).some(value => isDeepStrictEqual(value, [108502])));
     return { npcIds: valueField('npc.conditionIds', condition, [108502]) };
 }
-module.exports = { worldAreaFields, groupFields, floorFields, layerFields, pointFields, pointClasses, questFields, regionFields, npcConditionFields };
+module.exports = { worldAreaFields, groupFields, floorFields, layerFields, pointFields, pointStructure, pointClasses, questFields, questStructure, regionFields, npcConditionFields };

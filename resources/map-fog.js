@@ -2,7 +2,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const tools = require('@inteyvat-wiki/resource-tools');
-const { evidence, read, hash, verify, identity, assetKey } = require('./map-evidence');
+const { parserCode, verifyParserCode } = require('./parser-code');
+const { evidence, read, verify, identity, assetKey } = require('./map-evidence');
 const { decodeObject } = require('../extract/maps/unity');
 const { fogMaterialFormats } = require('../extract/maps/fog');
 const { projectGeometry } = require('../extract/maps/atlas');
@@ -11,7 +12,8 @@ const profiles = {
     outline: '3434b726f5adb327c35d23a3c52f6c54f392b03968d33425c15d2d658b5f3293',
     fog: '214a562537432aeea0d1da970171e520988f96b7580060ecaecd8ec3e539e8b6',
 };
-const codeFiles = () => [__filename, require.resolve('../extract/maps/fog'), require.resolve('./map-evidence')];
+const codeFiles = () => [__filename, require.resolve('../extract/maps/fog'), require.resolve('./map-evidence'),
+    require.resolve('../extract/maps/unity'), require.resolve('../extract/maps/atlas')];
 function buildCache({ baseCacheFile, materialReportFile, textureReportFile, imageReportFile, shaderReportFile, output }) {
     const e = evidence(), base = require('./map-base').readResourceCache(baseCacheFile);
     e.file(baseCacheFile); for (const input of base.inputs) e.remember(input);
@@ -98,15 +100,14 @@ function buildCache({ baseCacheFile, materialReportFile, textureReportFile, imag
             sources: { controller: scene.controllerSource, formats, shaders: profiles } });
     }
     assert(scenes.length, 'No complete native fog scene');
-    for (const code of codeFiles()) e.remember(hash(code));
     const plan = { baseCacheFile, materialReportFile, textureReportFile, imageReportFile, shaderReportFile };
-    const cache = { schema: 1, parser: 'gi-map-outside-fog-7.1-v1', inputs: [...e.inputs.values()], plan, scenes };
+    const cache = { schema: 1, parser: 'gi-map-outside-fog-7.1-v1', parserCode: parserCode(codeFiles()), inputs: [...e.inputs.values()], plan, scenes };
     if (output) fs.writeFileSync(output, JSON.stringify(cache, null, 2) + '\n', { flag: 'wx' }); return cache;
 }
 function readResourceCache(file) {
     const cache = read(file); assert.equal(cache.schema, 1); assert.equal(cache.parser, 'gi-map-outside-fog-7.1-v1');
     for (const input of cache.inputs) verify(input);
-    for (const code of codeFiles()) assert(cache.inputs.some(input => path.resolve(input.file) === code && input.sha256 === hash(code).sha256), 'Rebuild outside fog cache for current parser');
+    verifyParserCode(cache, codeFiles(), 'outside fog');
     assert.deepEqual(cache.scenes, buildCache(cache.plan).scenes); return cache;
 }
 /** Exact, bounded discovery from MonoLevelMap, followed by material PPtrs. */
@@ -115,13 +116,21 @@ function prepare({ game = 'GI', baseCacheFile, sceneIds, studio, map, output, do
     const base = require('./map-base').readResourceCache(baseCacheFile), prefab = read(base.plan.prefabCacheFile);
     const scenes = base.scenes.filter(s => sceneIds.includes(s.sceneId)); assert.equal(scenes.length, new Set(sceneIds).size);
     output = path.resolve(output); fs.mkdirSync(output);
-    const names = scenes.flatMap(scene => {
+    const requested = scenes.flatMap(scene => {
         const formats = fogMaterialFormats(fs.readFileSync(scene.controllerSource.file), scene.controller.unparsedOffset);
-        return scene.controller.groups.flatMap(group => [formats.mask, formats.outline].map(format => format.replace('{0}', group.id)));
+        return scene.controller.groups.flatMap(group => [formats.mask, formats.outline].map(format => {
+            const name = format.replace('{0}', group.id);
+            return { name, container: assetKey(formats.directory + name + '.Material').container, scene: scene.sceneId };
+        }));
     });
+    const names = [...new Set(requested.map(item => item.name))];
     const found = tools.readAssetMap({ studio, map, output: path.join(output, 'materials-map.json'), names, types: ['Material'], dotnet, timeoutMs });
-    assert.equal(found.entries.length, names.length, 'Incomplete fog material discovery');
-    const materials = tools.extractRawResources({ entries: found.entries, studio, game, format: 'serialized', output: path.join(output, 'materials'), dotnet, timeoutMs });
+    const matches = requested.map(item => ({ ...item, entries: found.entries.filter(entry => entry.Name === item.name && entry.Container === item.container) }));
+    const issues = matches.filter(item => item.entries.length !== 1)
+        .map(item => `scene ${item.scene}: ${item.name} (${item.entries.length} exact material matches)`);
+    assert(!issues.length, `Incomplete fog material discovery:\n${issues.join('\n')}`);
+    const selected = [...new Map(matches.map(item => [identity(item.entries[0]), item.entries[0]])).values()];
+    const materials = tools.extractRawResources({ entries: selected, studio, game, format: 'serialized', output: path.join(output, 'materials'), dotnet, timeoutMs });
     const decoded = materials.resources.map(o => ({ ...o, metadata: read(o.metadata.file), decoded: decodeObject(fs.readFileSync(o.file), read(o.metadata.file)) }));
     const inventories = prefab.inputs.filter(input => path.basename(input.file) === 'inventory.json').map(input => read(input.file));
     const shaders = new Map();

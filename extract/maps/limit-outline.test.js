@@ -4,6 +4,13 @@ const { decodeOutline, attachOutline } = require('./limit-outline');
 
 // 7.2 MoonCanon, limit 1021001, design block 24230448, PathID 45025.
 const bytes = Buffer.from('25da727e32336ed9519af80777c812c67b06baf1e8333374913748ba9e28e3b3021a3748baf1ece3b3249974c8ba727e3233f80777c8daf1ece3b36ed9d11a74913748', 'hex');
+test('a polygon-only repack verification does not approve other payload families', () => {
+    const {mapClientProfile} = require('./client-map-revisions');
+    const sha = 'b34ff611aa8594587e5846ea1496cc94c863ee7e25e2d85e9372e7e9b53e7e92';
+    assert.equal(mapClientProfile(sha, 'SimplePolygon', {'7.2': 'fixture'}), 'fixture');
+    for (const kind of ['WorldArea', 'MapArea'])
+        assert.throws(() => mapClientProfile(sha, kind, {'7.2': 'fixture'}), /Unsupported/);
+});
 test('reads optional-height vectors and validates the entire client polygon', () => {
     const outline = decodeOutline(bytes);
     assert.equal(outline.points.length, 4);

@@ -2,20 +2,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { assetKey, evidence, identity, read } = require('./map-evidence');
-const { parseIndex } = require('./miliastra');
+const { parseIndex } = require('./resource-index');
 const { PROFILE, decodeOutline } = require('../extract/maps/limit-outline');
+const { mapClientProfile } = require('../extract/maps/client-map-revisions');
 
-// Only these client blocks have been checked against independent decoded polygons.
-const DESIGN_BLOCKS = new Set([
-    'cb1a68de51f3baeba7afc771284d46410a7b6cb993aa3d085a0c8a7813e14768',
-    '22d85ebd268b39739563f6e0eb0e184e94f8d4d93a7340d3c34a110f45ec3b0f',
-]);
+// A shared block identity does not by itself verify a SimplePolygon decoder.
+const PROFILES = { '7.2': PROFILE };
 const TABLE = 'ExcelBinOutput/LimitRegionExcelConfigData.json';
-const INDEX_DIGESTS = {
-    '31049741.blk': ['782aa1208ab3070a567f8907e7f15b8f3ad046b0d661cdd4774ef9af8f81dffc'],
-    '31049740.blk': ['216c791b536ce8e4f1f0128c200a791015768491bf23f2a8a9bc618720b6eb7d',
-        'c89e8b51eb14359a371f62d07007d60a3adf13fad904649925b55c3e0bf0ae9d'],
-};
 function address(asset_path) { return { asset_path, ...assetKey(asset_path) }; }
 function optionalArtPacks(index, candidates) {
     // parseIndex probes membership while reading entries, then iterates the
@@ -36,7 +29,9 @@ function indexPayload(proof, reportFile, block) {
     const [entry] = report.resources;
     assert(entry.Type === 'MiHoYoBinData' && entry.PathID === '3' && entry.Offset === 0 && path.basename(entry.Source) === block,
         `Invalid client index: ${block}`);
-    assert(INDEX_DIGESTS[block].includes(entry.sha256), 'Unsupported limit region index revision');
+    // The report verifies exact current bytes; parseIndex verifies the counted
+    // layout and EOF. Full-key + inventory + payload checks below establish each
+    // association. Do not gate this plaintext index on each release's digest.
     return fs.readFileSync(entry.file);
 }
 function select(plan, proof) {
@@ -83,8 +78,8 @@ function collect(plan) {
     const outlines = selected.map(({ id, name, sceneId, type, geometry, prefab, hit, block, offset, entry }) => {
         const raw = payloads.get(identity(entry));
         assert(raw && raw.Container === geometry.container && raw.Name === entry.Name, `Missing verified payload: ${name}`);
-        assert(DESIGN_BLOCKS.has(proof.inputs.get(path.resolve(raw.Source))?.sha256), 'Unsupported SimplePolygon client revision');
-        const source = { decoder: PROFILE, asset_path: geometry.asset_path, resource_key: geometry.resource_key,
+        const profile = mapClientProfile(proof.inputs.get(path.resolve(raw.Source))?.sha256, 'SimplePolygon', PROFILES);
+        const source = { decoder: profile, asset_path: geometry.asset_path, resource_key: geometry.resource_key,
             block, offset, path_id: raw.PathID, sha256: raw.sha256 };
         const polygon = { ...decodeOutline(fs.readFileSync(raw.file)), source };
         if (hit) polygon.map_back_prefab = { asset_path: prefab.asset_path, resource_key: prefab.resource_key,

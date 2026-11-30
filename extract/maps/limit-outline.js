@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { decodeVector72 } = require('./client-map-revisions');
 
 const PROFILE = 'simple-polygon-7.2-v1';
 
@@ -17,12 +18,7 @@ function decodeOutline(bytes) {
         return value;
     }
     function vector() {
-        const fields = bytes[offset++];
-        assert(fields === 0xda || fields === 0xba, 'Unsupported SimplePolygon vector');
-        const z = float(word() ^ 0xf5636099);
-        const y = fields === 0xda ? float((word() - 0x01fc97c8) ^ 0x5e4901a6) : undefined;
-        const x = float(word() - 0x0278a78d);
-        return y === undefined ? { x, z } : { x, y, z };
+        return decodeVector72(() => bytes[offset++], word, float, 'SimplePolygon');
     }
     const flags = bytes[offset++];
     assert([0x25, 0x21, 0xa5, 0xa1].includes(flags), 'Unsupported SimplePolygon layout');

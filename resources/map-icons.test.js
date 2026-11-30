@@ -29,7 +29,8 @@ function fixture(t, origin = 'CAB-exact') {
     const entry = { Name: 'UI_Test', Type: 'Sprite', PathID: '-9007199254740999', Source: source, Offset: 10 };
     const assetMap = write('source.map', Buffer.from('map'));
     const mapFile = write('map.json', { map: assetMap, sha256: digest(assetMap).sha256, entries: [entry] });
-    const selectionFile = write('selection.json', { names: ['UI_Test'], references: references(records()), inputs: [digest(source)] });
+    const selectionFile = write('selection.json', { parserCode: require('./map-icons').parserInputs(),
+        names: ['UI_Test'], references: references(records()), inputs: [digest(source)] });
     const raw = write('sprite.bin', Buffer.from('sprite'));
     const metadata = write('metadata.json', { entry, serializedFile: { name: 'CAB-exact' } });
     const rawReportFile = write('raw-report.json', { kind: 'raw', format: 'serialized', status: 'complete', inputs: [digest(source)],
@@ -57,9 +58,9 @@ test('exact name resolution rejects ambiguous offsets and missing assets', () =>
 });
 test('exact serialized origin and PNG identity form the reusable icon cache', t => {
     const fixtureData = fixture(t), cache = buildCache(fixtureData);
-    const inputs = new Set(cache.inputs.map(input => path.resolve(input.file)));
+    const inputs = new Set(cache.parserCode.map(input => input.path));
     for (const name of ['../extract/maps/schema', '../extract/field-inference'])
-        assert(inputs.has(require.resolve(name)), `Missing field inference dependency: ${name}`);
+        assert(inputs.has(path.relative(path.join(__dirname, '..'), require.resolve(name)).replaceAll('\\', '/')), `Missing field inference dependency: ${name}`);
     assert.equal(cache.resources.UI_Test.entry.PathID, '-9007199254740999');
     assert.equal(readResourceCache(fixtureData.output).resources.UI_Test.image.width, 1);
     const output = records(); attachImages(output, cache);
@@ -79,5 +80,13 @@ test('same-name PNG from a different serialized CAB is withheld', t => {
 test('stale source cannot be turned into a valid icon cache', t => {
     const f = fixture(t); fs.appendFileSync(f.source, 'changed');
     assert.throws(() => buildCache(f), /Stale map icon input/);
+    assert(!fs.existsSync(f.output));
+});
+
+test('old or altered selector evidence cannot be silently promoted to the current parser', t => {
+    const f = fixture(t), selection = JSON.parse(fs.readFileSync(f.selectionFile));
+    delete selection.parserCode;
+    fs.writeFileSync(f.selectionFile, JSON.stringify(selection));
+    assert.throws(() => buildCache(f), /Rebuild map icon selection/);
     assert(!fs.existsSync(f.output));
 });

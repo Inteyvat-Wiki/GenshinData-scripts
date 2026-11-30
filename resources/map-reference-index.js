@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { evidence } = require('./map-evidence');
-const { parseIndex } = require('./miliastra');
+const { parseIndex } = require('./resource-index');
 
 // Containers from an older inventory are discovery hints. Callers still resolve
 // every dependency by its current serialized CAB and exact Int64 PathID.
