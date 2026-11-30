@@ -1,6 +1,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { get_task_lua_placements } = require('./task_lua');
+const { resolveField, resolveRow } = require('../field-inference');
+const { resolveDialogFields } = require('../dialogue-fields');
 const project = path.resolve(__dirname, '../..');
 const config = require('../../runtime-config');
 const source_path = config.GenshinData_folder;
@@ -71,16 +73,19 @@ function text_map(lang) {
         const names = fs.readdirSync(path.join(source_path, 'TextMap')).filter(name => new RegExp(`^TextMap(?:_Medium)?${code}(?:_\\d+)?\\.json$`).test(name)).sort();
         for (const name of names)
             Object.assign(map, json(`TextMap/${name}`));
-        map = require('../../versions/tracking').languageProxy(map);
         text_maps.set(lang, map);
     }
     return map;
 }
+let body_fields;
+function body_schema() {
+    return body_fields ??= resolveDialogFields(file => json(`BinOutput/${file}.json`), text_map('zh_hans'));
+}
 function dialog_list(data) {
-    if (Array.isArray(data))
-        return data;
-    return Object.values(data).find(value => Array.isArray(value)
-        && value.some(dialog => dialog && typeof dialog.id === 'number')) || [];
+    return Array.isArray(data) ? data : data[body_schema().dialogList] || [];
+}
+function bin_dialog_id(row) {
+    return row[body_schema().dialogId];
 }
 function narrator_group(id) {
     if (groups.has(id))
@@ -108,15 +113,17 @@ function find_dialog(id) {
                 if (!file.endsWith('.json'))
                     continue;
                 for (const dialog of dialog_list(JSON.parse(fs.readFileSync(file, 'utf8')))) {
-                    if (wanted_dialogs.has(dialog.id) && !dialogs.has(dialog.id))
-                        dialogs.set(dialog.id, dialog);
+                    const id = bin_dialog_id(dialog);
+                    if (wanted_dialogs.has(id) && !dialogs.has(id))
+                        dialogs.set(id, dialog);
                 }
             }
         }
         for (const file of files(path.join(source_path, 'BinOutput/Talk')).filter(file => /GlobalDialog.*\.json$/i.test(file))) {
             for (const dialog of dialog_list(JSON.parse(fs.readFileSync(file, 'utf8')))) {
-                if (wanted_dialogs.has(dialog.id))
-                    dialogs.set(dialog.id, dialog);
+                const id = bin_dialog_id(dialog);
+                if (wanted_dialogs.has(id))
+                    dialogs.set(id, dialog);
             }
         }
     }
@@ -163,42 +170,35 @@ function get_chain(call) {
     }
     return chain;
 }
-const content_keys = new Set();
-let speaker_title_key;
-let reminder_content_key;
-let reminder_speaker_key;
-function find_text_key(sample, text) {
-    return sample && Object.keys(sample).find(key => text_map('zh_hans')[sample[key]] === text);
-}
+let text_fields;
 function detect_text_keys() {
-    if (content_keys.size)
-        return;
-    const narrator = narrator_group(7620203).find(item => item.id === 762029906);
-    const talk = dialog_list(json('BinOutput/Talk/Quest/303401.json')).find(item => item.id === 30340101);
-    for (const key of [find_text_key(narrator, '…茶还是温的呢。嗯，真美味。'),
-        find_text_key(talk, '#{NICKNAME}、派蒙，好久不见。')])
-        if (key)
-            content_keys.add(key);
-    const title = dialog_list(json('BinOutput/Talk/Quest/7504417.json')).find(item => item.id === 750441701);
-    speaker_title_key = find_text_key(title, '依稀可以辨认的布告');
-    const reminder = get_reminders().find(item => item.id === 1004360000);
-    reminder_content_key = find_text_key(reminder, '快看！前面好像出现了一座岛？');
-    reminder_speaker_key = find_text_key(reminder, '派蒙');
+    if (text_fields) return text_fields;
+    const chinese = text_map('zh_hans');
+    const text_key = (label, row, text) => resolveField(label, [{ row, match: hash => chinese[hash] === text }]);
+    const narrator = resolveRow(narrator_group(7620203), 'narrator:762029906', item => bin_dialog_id(item) === 762029906);
+    const reminder = resolveRow(get_reminders(), 'reminder:1004360000', item => item.id === 1004360000);
+    return text_fields = {
+        content: [...new Set(['talkContentTextMapHash', body_schema().content,
+            text_key('narrator.content', narrator, '…茶还是温的呢。嗯，真美味。')])],
+        reminderContent: text_key('reminder.content', reminder, '快看！前面好像出现了一座岛？'),
+        reminderSpeaker: text_key('reminder.speaker', reminder, '派蒙'),
+    };
+}
+function dialog_speaker(raw) {
+    return raw[body_schema().speaker] ?? raw.talkRole;
 }
 // A valid text record may omit its original role: bubble attachment comes from the API's NPC.
 function has_dialog_content_field(raw) {
-    detect_text_keys();
-    return ['talkContentTextMapHash', ...content_keys].some(key => Number.isSafeInteger(raw[key]) && raw[key] > 0);
+    return detect_text_keys().content.some(key => Number.isSafeInteger(raw[key]) && raw[key] > 0);
 }
 function get_dialog(raw, lang) {
     const chinese = text_map('zh_hans'), localized = text_map(lang);
-    detect_text_keys();
+    const fields = detect_text_keys();
     const hashes = Object.entries(raw).filter(([key, value]) => key !== 'id' && typeof value === 'number' && chinese[String(value)]);
-    const speaker = Object.values(raw).find((value) => value?.type?.startsWith('TALK_ROLE_'));
+    const speaker = dialog_speaker(raw);
     // Fixed texts and IDs identify fields, not version-specific hashes or obfuscated keys.
-    const key = raw.reminder ? reminder_content_key : raw.talkContentTextMapHash
-        ? 'talkContentTextMapHash' : [...content_keys].find(key => raw[key]);
-    const content_hash = key && raw[key] || (hashes.length === 1 ? hashes[0][1] : undefined);
+    const keys = raw.reminder ? [fields.reminderContent] : fields.content.filter(key => raw[key]);
+    const content_hash = keys.length === 1 ? raw[keys[0]] : !keys.length && hashes.length === 1 ? hashes[0][1] : undefined;
     if (!content_hash) {
         warn(`dialog ${raw.id}: ambiguous content field`);
         return;
@@ -211,8 +211,8 @@ function get_dialog(raw, lang) {
     if (!npc_names)
         npc_names = new Map(json('ExcelBinOutput/NpcExcelConfigData.json').map(npc => [npc.id, npc.nameTextMapHash]));
     const name_hash = speaker && npc_names.get(Number(speaker.id));
-    const name = raw.reminder ? localized[String(raw[reminder_speaker_key])]
-        : localized[String(raw[speaker_title_key])] || localized[String(name_hash)]
+    const name = raw.reminder ? localized[String(raw[fields.reminderSpeaker])]
+        : localized[String(raw[body_schema().speakerTitle])] || localized[String(name_hash)]
             || (speaker?.type === 'TALK_ROLE_PLAYER' ? '#{NICKNAME}' : undefined);
     return { content, role: speaker?.type === 'TALK_ROLE_BLACK_SCREEN' ? 'black_screen' : name ? 'npc' : 'text',
         ...(name ? { speaker: name } : {}), next_dialogs: [] };
@@ -252,4 +252,4 @@ function get_task_narrations(quest, steps, lang) {
     return result;
 }
 
-module.exports = { text_map, has_dialog_content_field, get_dialog, get_task_narrations };
+module.exports = { text_map, bin_dialog_id, dialog_speaker, has_dialog_content_field, get_dialog, get_task_narrations };

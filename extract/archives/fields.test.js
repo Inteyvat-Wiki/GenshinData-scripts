@@ -1,6 +1,15 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { resolveMiliastraFields, resolveCostumeIconField, resolveTcgPortraitField, resolveSereniteaLayoutField } = require('./fields');
+const { resolveMiliastraFields, resolveCostumeIconField, resolveTcgPortraitField, resolveSereniteaLayoutField, resolveSereniteaLayoutFields, readSereniteaLayout, resolveFurnitureTypeOrderField } = require('./fields');
+
+test('furniture classification order follows its known values after a key rename', () => {
+    for (const key of ['firstRevision', 'secondRevision']) {
+        const rows = [{typeID: 1001, [key]: 1010, decoy: 1010}, {typeID: 1002, [key]: 1020, decoy: 1020},
+            {typeID: 3001, [key]: 2010, decoy: 2110}];
+        assert.equal(resolveFurnitureTypeOrderField(rows), key);
+        assert.throws(() => resolveFurnitureTypeOrderField(rows.map(row => ({...row, decoy: row[key]}))), /ambiguous/);
+    }
+});
 const { selectPortraits } = require('../../resources/prepare-tcg-portraits');
 const fs = require('node:fs');
 const vm = require('node:vm');
@@ -127,8 +136,11 @@ function layouts(field) {
     return Object.fromEntries([
         ['Home_Suite_Camp_01', [372301, 374102, 373113, 370504, 370503, 372405, 374102, 374102, 374102, 374102, 374102, 372405]],
         ['Home_Suite_Exterior_03', [374102, 372405, 372301, 370207, 372405, 374102, 374102]],
-    ].map(([name, ids]) => [`HomeworldFurnitureSuit/${name}.json`, {
-        [field]: ids.map(furnitureID => ({ furnitureID })), decoy: [{ furnitureID: 1, position: {} }],
+    ].map(([name, ids], index) => [`HomeworldFurnitureSuit/${name}.json`, {
+        [field]: ids.map((furnitureID, i) => ({ furnitureID,
+            ...(i ? {} : { position: index ? { x: -5.47, z: -3.06 } : { x: -4.75, z: 7.919983 },
+                rotation: index ? { x: 0.0000019575898, y: 238.8903, z: 0.0000015621314 } : { x: 359.8708, y: 295.61377, z: 359.99374 } }),
+        })), decoy: [{ furnitureID: 1, position: {} }],
     }]));
 }
 test('Serenitea layout uses known component identities, not any array-shaped field', () => {
@@ -233,13 +245,35 @@ test('Serenitea extraction consumes renamed layouts, retaining component quantit
         const tables = { FurnitureSuiteExcelConfigData: Object.keys(bins).map((file, i) => ({
             suiteID: i + 1, jsonName: file.split('/').pop().replace('.json', ''), suiteNameTextMapHash: i + 5, suiteDescTextMapHash: i + 7,
         })), HomeWorldFurnitureExcelConfigData: [...new Set(Object.values(bins).flatMap(row => row[field].map(unit => unit.furnitureID)))].map(id => ({ id })) };
-        Object.values(bins)[0][field][0].position = { x: 1, z: 3 };
+        Object.values(bins)[0][field][1].position = { x: 1, z: 3 };
         const result = extractor('serenitea', tables, bins);
         if (baseline) assert.deepEqual(content(result), content(baseline));
         else baseline = result;
         const suite = result.files.find(file => file.id === 'suite-1').data;
-        assert.deepEqual(Array.from(suite.layout[0].position), [1, 0, 3]);
+        assert.deepEqual(Array.from(suite.layout[1].position), [1, 0, 3]);
         assert.equal(suite.layout.length, 12);
         assert.equal(suite.relations.find(relation => relation.id === 'furniture-374102').count, 6);
     }
+});
+
+test('suite nested renaming reaches the consumer; missing layouts and unknown vectors never become zeros', () => {
+    const bins = layouts('components');
+    const tables = { FurnitureSuiteExcelConfigData: [{ suiteID: 1, jsonName: 'Home_Suite_Camp_01' }] };
+    const before = content(extractor('serenitea', tables, bins));
+    for (const prefix of ['first', 'other']) {
+        const renamed = transform(bins, key => [key.includes('/') ? key : `${prefix}_${key}`]);
+        assert.deepEqual(content(extractor('serenitea', tables, renamed)), before);
+    }
+    const fields = resolveSereniteaLayoutFields(file => bins[file]);
+    assert.throws(() => extractor('serenitea', { FurnitureSuiteExcelConfigData: [{ suiteID: 105, jsonName: 'missing' }] }, bins), /Missing suite layout.*missing/);
+    const malformed = { components: [{ furnitureID: 372301, unrecognized: { x: 1 } }] };
+    assert.throws(() => readSereniteaLayout(malformed, fields, 'fixture'), /Unknown suite component structure/);
+    assert.throws(() => readSereniteaLayout({ components: [{ furnitureID: 372301, position: null }] }, fields, 'fixture'), /Invalid suite vector/);
+    assert.throws(() => readSereniteaLayout({ components: [{ furnitureID: 372301, position: { x: NaN } }] }, fields, 'fixture'), /invalid suite axis/);
+    assert.throws(() => readSereniteaLayout({ components: [{ furnitureID: 372301 }] }, { ...fields, sparse: false }, 'fixture'), /Missing suite position/);
+});
+
+for (const key of ['components', 'furnitureID', 'position']) test(`nested negative probe: duplicate suite ${key}`, () => {
+    const bins = transform(layouts('components'), name => name === key ? [name, 'duplicate'] : [name]);
+    assert.throws(() => resolveSereniteaLayoutFields(file => bins[file]), /ambiguous/);
 });

@@ -1,6 +1,7 @@
 // Source extraction belongs here; wiki-data consumes the exported genshin-db records.
 const { source_text, archive_image, archive_dialogue, source_excel, make_archive_item, archive_external_relation, source_bin, archive_export } = require('./archiveSource');
-const { resolveSereniteaLayoutField } = require('./fields');
+const { resolveSereniteaLayoutFields, readSereniteaLayout, resolveFurnitureTypeOrderField } = require('./fields');
+const { sourceOrder } = require('../source-order');
 function diagnostic(item, message) {
     item.diagnostics ??= [];
     if (!item.diagnostics.includes(message))
@@ -43,7 +44,7 @@ function internal(item, file, role, count) {
         relation(item, { category: 'serenitea', id: file.id, name: file.data.name, role,
             ...(count === undefined ? {} : { count }) });
 }
-function classify(item, row, types, lang) {
+function classify(item, row, types, lang, orderField) {
     const names = [];
     item.classifications = [];
     for (const id of (row.furnType || []).filter(Boolean)) {
@@ -55,8 +56,9 @@ function classify(item, row, types, lang) {
         const group_name = text(item, lang, type.typeNameTextMapHash);
         const name = text(item, lang, type.typeName2TextMapHash);
         if (!item.classifications.some(entry => entry.id === String(id))) {
+            const order = orderField === undefined ? undefined : sourceOrder(type[orderField]);
             item.classifications.push({ id: String(id), group_id: type.typeCategoryID == null ? '' : String(type.typeCategoryID),
-                group_name, name });
+                group_name, name, ...(order !== undefined ? { order } : {}) });
         }
         const label = [group_name, name].filter(Boolean).join(' / ');
         if (label && !names.includes(label))
@@ -66,10 +68,6 @@ function classify(item, row, types, lang) {
         item.sections.push({ title: labels(lang).classification, kind: 'classification', text: names.join('\n') });
     else
         diagnostic(item, 'unclassified_source');
-}
-function vector(value) {
-    // Omitted axes in the source serializer are zero, not unknown coordinates.
-    return [value.x ?? 0, value.y ?? 0, value.z ?? 0];
 }
 function home_talk(row) {
     // Historic giving-event responses are still home dialogue when their explicit
@@ -119,10 +117,11 @@ function get_serenitea_export(lang) {
     const realm_rows = source_excel('HomeworldModuleExcelConfigData');
     const furniture_rows = source_excel('HomeWorldFurnitureExcelConfigData');
     const suite_rows = source_excel('FurnitureSuiteExcelConfigData');
-    const layout_field = suite_rows.length ? resolveSereniteaLayoutField(source_bin) : undefined;
+    const layout_fields = suite_rows.length ? resolveSereniteaLayoutFields(source_bin) : undefined;
     const companion_rows = source_excel('HomeWorldNPCExcelConfigData');
     const events = source_excel('HomeWorldEventExcelConfigData');
     const type_rows = new Map(source_excel('HomeWorldFurnitureTypeExcelConfigData').map(row => [row.typeID, row]));
+    const furniture_type_order = resolveFurnitureTypeOrderField([...type_rows.values()]);
     const avatars = new Map(source_excel('AvatarExcelConfigData').map(row => [row.id, row]));
     const talks = [0, 1].flatMap(part => source_excel(`TalkExcelConfigData_${part}`));
     const files = [];
@@ -135,7 +134,7 @@ function get_serenitea_export(lang) {
         item.name = text(item, lang, row.nameTextMapHash);
         // The home-specific mansion/animal text is displayed once, as the description.
         item.description = text(item, lang, row.descTextMapHash);
-        classify(item, row, type_rows, lang);
+        classify(item, row, type_rows, lang, furniture_type_order);
         const sources = [...new Set((row.sourceTextList || []).map((hash) => text(item, lang, hash)).filter(Boolean))];
         if (sources.length)
             item.sections.push({ title: headings.sources, kind: 'source', text: sources.join('\n') });
@@ -199,18 +198,12 @@ function get_serenitea_export(lang) {
         image(item, file.id, row.mapIcon, 'map_icon');
         const layout_path = `HomeworldFurnitureSuit/${row.jsonName}.json`;
         const layout = source_bin(layout_path);
-        if (!Array.isArray(layout?.[layout_field]))
-            diagnostic(item, `missing_suite_layout:${layout_path}`);
-        else {
+        {
             item.layout = [];
             const counts = new Map();
-            for (const component of layout[layout_field]) {
-                if (!component.furnitureID) {
-                    diagnostic(item, `invalid_suite_component:${JSON.stringify(component)}`);
-                    continue;
-                }
-                item.layout.push({ item: `furniture-${component.furnitureID}`, position: vector(component.position || {}),
-                    ...(component.rotation ? { rotation: vector(component.rotation) } : {}) });
+            for (const component of readSereniteaLayout(layout, layout_fields, layout_path)) {
+                item.layout.push({ item: `furniture-${component.furnitureID}`, position: component.position,
+                    ...(component.rotation ? { rotation: component.rotation } : {}) });
                 counts.set(component.furnitureID, (counts.get(component.furnitureID) || 0) + 1);
             }
             for (const [id, count] of counts) {

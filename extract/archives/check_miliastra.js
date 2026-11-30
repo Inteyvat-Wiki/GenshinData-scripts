@@ -32,6 +32,9 @@ for (const lang of ['zh_hans', 'en']) {
     const result = get_miliastra_export(lang);
     results.set(lang, result);
     const files = new Map(result.files.map(file => [file.id, file.data]));
+    for (const type of ['costume', 'suit']) {
+        for (const row of rows[type]) assert.equal(files.get(`${type}-${row[sources[type].id]}`).sortOrder, row.sortId);
+    }
     const pages = new Map(result.list.map(page => [page.id, page]));
     assert.equal(result.files.length, expected_ids.length);
     assert.deepEqual([...files.keys()].sort(), [...expected_ids].sort(), 'exact source-qualified data IDs');
@@ -81,7 +84,7 @@ for (const lang of ['zh_hans', 'en']) {
         for (const group of row[fields.slot_groups]) for (const slot of group[fields.slots] || []) {
             const label = slots.get(slot), parent = ui_entries.get({ Costume: 1, Appearance: 2 }[label?.[fields.slot_category]]);
             if (parent) expected.set(String(label.configID), { id: String(label.configID), group_id: String(parent.configID),
-                group_name: source_text(lang, parent.nameTextMapHash), name: source_text(lang, label.nameTextMapHash) });
+                group_name: source_text(lang, parent.nameTextMapHash), name: source_text(lang, label.nameTextMapHash), order: label.order });
         }
         assert.deepEqual(files.get(`costume-${row.costumeId}`).classifications, [...expected.values()], 'classification paths follow source slots');
     }

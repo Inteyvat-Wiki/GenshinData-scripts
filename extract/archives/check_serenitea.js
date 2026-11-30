@@ -2,12 +2,13 @@
 const assert = require('node:assert/strict');
 const { get_serenitea_export } = require('./serenitea');
 const { source_excel, source_text, source_bin } = require('./archiveSource');
-const { resolveSereniteaLayoutField } = require('./fields');
+const { resolveSereniteaLayoutField, resolveFurnitureTypeOrderField } = require('./fields');
 const { getTalkKeys } = require('../dialogue');
 const dialogue_fields = getTalkKeys();
 // Source extraction has no local image-copy side effects.
 const furniture_rows = source_excel('HomeWorldFurnitureExcelConfigData');
 const furniture_types = new Map(source_excel('HomeWorldFurnitureTypeExcelConfigData').map(row => [row.typeID, row]));
+const type_order = resolveFurnitureTypeOrderField([...furniture_types.values()]);
 const suite_rows = source_excel('FurnitureSuiteExcelConfigData');
 const layout_field = suite_rows.length ? resolveSereniteaLayoutField(source_bin) : undefined;
 const companion_rows = source_excel('HomeWorldNPCExcelConfigData');
@@ -109,7 +110,7 @@ for (const lang of ['zh_hans', 'en']) {
             const type = furniture_types.get(id);
             assert(type, `Missing source classification ${id}`);
             return { id: String(id), group_id: type.typeCategoryID == null ? '' : String(type.typeCategoryID),
-                group_name: source_text(lang, type.typeNameTextMapHash), name: source_text(lang, type.typeName2TextMapHash) };
+                group_name: source_text(lang, type.typeNameTextMapHash), name: source_text(lang, type.typeName2TextMapHash), order: type[type_order] };
         }), `Classification source fidelity: ${row.id}`);
         if (row.roomSceneID || row.surfaceType === 'Animal') {
             (0, assert)(!item.sections.some(section => section.text === item.description), `Repeated furnishing description: ${row.id}`);

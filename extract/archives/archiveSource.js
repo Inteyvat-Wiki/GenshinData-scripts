@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 require('../global');
 const { getTalkKeys, makeDialog } = require('../dialogue');
-const tracking = require('../../versions/tracking');
+const { resolveGroupList, resolveArchiveTalkFields, normalizeArchiveTalk } = require('./dialogue-fields');
 
 const source = path.resolve(config.GenshinData_folder);
 const cache = new Map();
@@ -60,34 +60,38 @@ function archive_external_relation(category, id, lang, role) {
 
 let talk_index;
 function get_talk_index() {
-    return talk_index ||= new Map([0, 1].flatMap(part => source_excel(`TalkExcelConfigData_${part}`)).map(talk => [talk.id, talk]));
+    if (!talk_index) {
+        const rows = [0, 1].flatMap(part => source_excel(`TalkExcelConfigData_${part}`));
+        const fields = resolveArchiveTalkFields(rows);
+        talk_index = new Map(rows.map(row => [row[fields.id], normalizeArchiveTalk(row, fields)]));
+    }
+    return talk_index;
 }
-function metadata(talk) {
-    const values = Object.values(talk);
-    return { ...talk,
-        initDialog: talk.initDialog || values.find(value => typeof value === 'number' && String(value).startsWith(String(talk.id)) && value !== talk.id),
-        performCfg: talk.performCfg || values.find(value => typeof value === 'string' && value.startsWith('QuestDialogue/')) || '',
-        nextTalks: talk.nextTalks || values.find(value => Array.isArray(value) && value.length && value.every(id => typeof id === 'number' && id > 100000)) || [],
-        beginCond: talk.beginCond || values.find(value => Array.isArray(value) && value.some(item => item?.type?.startsWith('QUEST_COND_'))) || [],
-        beginCondComb: talk.beginCondComb || values.find(value => typeof value === 'string' && value.startsWith('LOGIC_')) || 'LOGIC_AND',
-        beginWay: talk.beginWay || values.find(value => typeof value === 'string' && value.startsWith('TALK_BEGIN_')),
-    };
+
+let groupList, groupFields;
+function group_talks(npc) {
+    const group = source_bin(`Talk/NpcGroup/${npc}.json`);
+    if (!group) return [];
+    if (!groupFields) {
+        const sample = source_bin('Talk/NpcGroup/9002.json');
+        groupList = resolveGroupList(sample);
+        groupFields = resolveArchiveTalkFields(sample[groupList]);
+    }
+    return (group[groupList] || []).map(row => normalizeArchiveTalk(row, groupFields));
 }
 
 function archive_dialogue(ids, lang, npc_ids = []) {
     const index = new Map(get_talk_index()), diagnostics = [], group_ids = [];
     for (const npc of npc_ids) {
-        const group = source_bin(`Talk/NpcGroup/${npc}.json`);
-        const entries = group && Object.values(group).find(value => Array.isArray(value) && value.some(talk => talk?.id));
-        for (const talk of entries || []) { index.set(talk.id, metadata({ ...index.get(talk.id), ...talk })); group_ids.push(talk.id); }
+        for (const talk of group_talks(npc)) { index.set(talk.id, { ...index.get(talk.id), ...talk }); group_ids.push(talk.id); }
     }
-    const namespace = ids.map(id => metadata(index.get(id) || {}).performCfg).find(value => /\/(HomeWorld|GCG)\//.test(value))?.match(/\/(HomeWorld|GCG)\//)?.[1];
+    const namespace = ids.map(id => index.get(id)?.performCfg).find(value => /\/(HomeWorld|GCG)\//.test(value))?.match(/\/(HomeWorld|GCG)\//)?.[1];
     const selected = new Map();
-    const pending = [...new Set([...ids, ...group_ids.filter(id => !namespace || metadata(index.get(id) || {}).performCfg.includes(`/${namespace}/`))])];
+    const pending = [...new Set([...ids, ...group_ids.filter(id => !namespace || index.get(id)?.performCfg?.includes(`/${namespace}/`))])];
     for (let position = 0; position < pending.length; position++) {
         const id = pending[position];
         if (selected.has(id)) continue;
-        const meta = metadata(index.get(id) || { id });
+        const meta = { nextTalks: [], beginCond: [], beginCondComb: 'LOGIC_AND', performCfg: '', ...index.get(id) };
         if (/^TEST\//i.test(meta.performCfg)) { diagnostics.push(`test_talk:${id}`); continue; }
         let body;
         for (const folder of ['Npc', 'Quest', 'Activity', 'Gadget', 'NpcOther', 'Coop', 'Blossom', 'Cutscene', 'Storyboard']) {
@@ -102,13 +106,9 @@ function archive_dialogue(ids, lang, npc_ids = []) {
     const incoming = new Set(), menu_options = new Set([...selected.values()].flatMap(({ meta }) => meta.nextTalks));
     const fields = getTalkKeys();
     const talks = Object.fromEntries([...selected].map(([id, { meta, body }]) => {
-        const text_hashes = new Set();
         const dialogs = (body[fields.dialogList] || []).map(dialog => {
             const result = makeDialog(textmap(lang), dialog);
             result.content = source_text(lang, dialog[fields.content]);
-            for (const key of [fields.content, fields.speakerTitle, fields.subtitle]) {
-                if (source_text(lang, dialog[key])) text_hashes.add(String(dialog[key]));
-            }
             if (result.roleType === 'TALK_ROLE_GADGET') result.roleType = 'TALK_ROLE_NPC';
             return result;
         });
@@ -149,7 +149,6 @@ function archive_dialogue(ids, lang, npc_ids = []) {
                 content: dialog.content, speaker: dialog.speakerTitle || dialog.speakerName,
             }])),
         };
-        tracking.attach(talk, text_hashes);
         return [String(keys.get(id)), talk];
     }));
     let entry_talks = [...selected.keys()].filter(id => !incoming.has(id)).map(id => keys.get(id));
@@ -165,10 +164,9 @@ function collate(category, language) {
     return Object.fromEntries(result.files.map(({ id, data }, order) => {
         for (const talk of Object.values(data.talks)) if (talk.source_dialogue) delete talk.dialogs;
         const value = { id, order, show: pages.get(id).show, ...data };
-        tracking.attach(value, new Set(data.source.hashes.filter(hash => source_text(lang, hash))));
         return [id, value];
     }));
 }
 
 module.exports = { source_excel, source_bin, source_text, make_archive_item, archive_image,
-    archive_export, archive_external_relation, archive_dialogue, collate };
+    archive_export, archive_external_relation, archive_dialogue, group_talks, collate };

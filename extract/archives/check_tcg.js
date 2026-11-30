@@ -53,6 +53,10 @@ function raw_dialogs(talk_ids) {
         const result = get_tcg_export(lang);
         results.set(lang, result);
         const files = new Map(result.files.map(file => [file.id, file.data]));
+        for (const [type, table, key, rank] of [['card', 'GCGDeckCard', 'id', 'sortOrder'],
+            ['card_back', 'GCGDeckBack', 'itemId', 'order'], ['card_table', 'GCGDeckField', 'itemId', 'order']]) {
+            for (const row of excel(table)) assert.equal(files.get(`${type}-${row[key]}`).sortOrder, row[rank]);
+        }
         assert.equal(files.size, result.files.length);
         assert.deepEqual(result.list.map(page => page.id), result.files.map(file => file.id));
         for (const [type, [table, key]] of Object.entries(source_types)) {

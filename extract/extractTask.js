@@ -2,6 +2,7 @@
 
 require('./global.js');
 const { getTalkKeys, getText, getNpcName, getVisibleNpcName, makeDialog } = require('./dialogue.js');
+const { resolveField, resolveRow } = require('./field-inference');
 
 const fs = require('fs');
 const path = require('path');
@@ -43,10 +44,14 @@ function isObject(value) {
 	return value && typeof value === 'object' && !Array.isArray(value);
 }
 
-function findKey(obj, predicate, label) {
-	const key = Object.keys(obj).find(key => predicate(obj[key], key));
-	if (!key) throw new Error(`tasks: failed to detect ${label} field`);
-	return key;
+function findKey(row, match, label) {
+	return resolveField(`tasks.${label}`, [{ row, match }]);
+}
+
+// Some legacy records lack the calibrated column. An absent optional value is
+// fine; two plausible columns are not evidence for choosing either one.
+function optionalValue(row, match, label) {
+	if (Object.keys(row).some(key => match(row[key], key))) return row[findKey(row, match, label)];
 }
 
 function textMapValueEquals(language, value, text) {
@@ -138,16 +143,15 @@ function getStepSamples() {
 	const quest = getBin('Quest/3034');
 	const keys = getQuestKeys();
 	const steps = quest[keys.steps] || [];
-	const first = steps.find(step =>
+	const first = resolveRow(steps, 'quest step:303401', step =>
 		isObject(step) &&
 		objectHasValue(step, 303401) &&
 		objectHasTextValue(chinese, step, sampleFirstStepText));
-	const second = steps.find(step =>
+	const second = resolveRow(steps, 'quest step:303403', step =>
 		isObject(step) &&
 		objectHasValue(step, 303403) &&
 		objectHasTextValue(chinese, step, sampleSecondStepText));
 
-	if (!first || !second) throw new Error('tasks: failed to locate sample quest steps');
 	return { first, second };
 }
 
@@ -237,12 +241,10 @@ function getConditionKeys() {
 
 	const { first } = getStepSamples();
 	const stepKeys = getStepKeys();
-	const condition = (first[stepKeys.finishConditions] || []).find(condition =>
+	const condition = resolveRow(first[stepKeys.finishConditions], 'complete talk:303401', condition =>
 		isObject(condition) &&
 		objectHasValue(condition, 'QUEST_CONTENT_COMPLETE_TALK') &&
 		objectHasArrayValue(condition, 303401));
-
-	if (!condition) throw new Error('tasks: failed to locate sample complete talk condition');
 
 	conditionKeys = {
 		type: findKey(condition, value => value === 'QUEST_CONTENT_COMPLETE_TALK', 'condition type'),
@@ -257,23 +259,25 @@ function getTalkConfigKeys() {
 
 	const quest = getBin('Quest/3034');
 	const questKeys = getQuestKeys();
-	const talkConfig = (quest[questKeys.talkConfigs] || []).find(talkConfig =>
-				isObject(talkConfig) &&
-				objectHasValue(talkConfig, 303401) &&
-				objectHasArrayValue(talkConfig, 7000) &&
-				objectHasStringValueIncluding(talkConfig, 'Q303401'));
-	const optionalTalkConfig = (quest[questKeys.talkConfigs] || []).find(talkConfig =>
+	const talkConfig = resolveRow(quest[questKeys.talkConfigs], 'quest talk:303401', talkConfig =>
+		isObject(talkConfig) &&
+		objectHasValue(talkConfig, 303401) &&
+		objectHasArrayValue(talkConfig, 7000) &&
+		objectHasStringValueIncluding(talkConfig, 'Q303401'));
+	const optionalTalkConfig = resolveRow(quest[questKeys.talkConfigs], 'quest talk:303450', talkConfig =>
 		isObject(talkConfig) &&
 		objectHasValue(talkConfig, 303450) &&
 		objectHasStringValueIncluding(talkConfig, 'Q303450'));
 
-	if (!talkConfig || !optionalTalkConfig) throw new Error('tasks: failed to locate sample talk config');
-	const nextTalkConfig = getObjectArrayValues(getBin('Quest/77104'))
-		.flat().find(value => isObject(value) && objectHasValue(value, 7710404) &&
-			objectHasStringValueIncluding(value, 'Q7710404'));
+	const nextTalkConfig = resolveRow(getBin('Quest/77104')[questKeys.talkConfigs], 'quest talk:7710404',
+		value => isObject(value) && objectHasValue(value, 7710404) && objectHasStringValueIncluding(value, 'Q7710404'));
+	const marked = resolveRow(getBin('Quest/79022')[questKeys.talkConfigs], 'quest talk:7902201',
+		value => isObject(value) && objectHasValue(value, 7902201) && objectHasStringValueIncluding(value, 'Q7902201'));
 
 	talkConfigKeys = {
-		talkId: findKey(talkConfig, value => value === 303401, 'talk config id'),
+		talkId: resolveField('tasks.talk config id', [
+			{ row: talkConfig, value: 303401 }, { row: optionalTalkConfig, value: 303450 },
+		]),
 		priority: detectTalkConfigPriorityKey(),
 		npcIds: findKey(talkConfig, value => Array.isArray(value) && value.includes(7000), 'talk config npc ids'),
 		beginConditions: findKey(talkConfig, value =>
@@ -287,10 +291,11 @@ function getTalkConfigKeys() {
 		beginWay: findKey(talkConfig, value => value === 'TALK_BEGIN_MANUAL', 'talk config begin way'),
 		nextTalks: findKey(nextTalkConfig, value => Array.isArray(value) &&
 			value.includes(7710412) && value.includes(7710413), 'talk config next talks'),
-		mark: Object.keys(talkConfig).find(key =>
-			typeof talkConfig[key] === 'string' && talkConfig[key].startsWith('TALK_MARK_')),
+		mark: findKey(marked, value => value === 'TALK_MARK_COMMON', 'talk config mark'),
+		points: findKey(talkConfig, value => Array.isArray(value) &&
+			value.some(param => typeof param === 'string' && param.startsWith('[3_16769:')), 'talk config points'),
 		performCfg: findKey(talkConfig, value =>
-			typeof value === 'string' && value.startsWith('QuestDialogue/'), 'talk config perform cfg')
+			value === 'QuestDialogue/AQ/NodKrai_3034/Q303401', 'talk config perform cfg')
 	};
 
 	return talkConfigKeys;
@@ -298,28 +303,14 @@ function getTalkConfigKeys() {
 
 // 76682 的六个对话构成固定的优先级回退链；只用对话 id 定位样本，避免依赖随机字段名。
 function detectTalkConfigPriorityKey() {
-	const sampleQuest = findQuestById(76682);
+	const sampleQuest = getBin('Quest/76682');
 	const questKeys = getQuestKeys();
 	const talkConfigs = sampleQuest?.[questKeys.talkConfigs];
 	const sampleTalkIds = [7668201, 7668202, 7668203, 7668204, 7668205, 7668206];
-	const samples = sampleTalkIds.map(talkId =>
-		talkConfigs?.find(config => isObject(config) && objectHasValue(config, talkId)));
-
-	if (samples.some(config => !config)) {
-		throw new Error('tasks: failed to locate sample talk priority configs');
-	}
-
-	const candidates = Object.keys(samples[0]).filter(key => {
-		const values = samples.map(config => config[key]);
-		return values.every(value => Number.isInteger(value)) &&
-			new Set(values).size > 1 &&
-			values.every((value, index) => index === 0 || value < values[index - 1]);
-	});
-
-	if (candidates.length !== 1) {
-		throw new Error('tasks: failed to detect talk priority field');
-	}
-	return candidates[0];
+	return resolveField('tasks.talk priority', sampleTalkIds.map((id, index) => ({
+		row: resolveRow(talkConfigs, `quest talk:${id}`, config => isObject(config) && objectHasValue(config, id)),
+		value: 10 - index,
+	})));
 }
 
 function getQuestList() {
@@ -483,39 +474,39 @@ function getTalkConfigId(talkConfig, questId) {
 	const configuredId = talkConfig[talkConfigKeys.talkId];
 	if (buildTalkFileMap().has(Number(configuredId))) return Number(configuredId);
 
-	return Object.values(talkConfig).find(value =>
+	return optionalValue(talkConfig, value =>
 		Number.isInteger(value) &&
 		value > questId * 100 &&
 		value < (questId + 1) * 100 &&
-		buildTalkFileMap().has(value)) || 0;
+		buildTalkFileMap().has(value), 'fallback talk id') || 0;
 }
 
 function getTalkConfigBeginConditions(talkConfig) {
 	const talkConfigKeys = getTalkConfigKeys();
 	return talkConfig[talkConfigKeys.beginConditions] ||
-		Object.values(talkConfig).find(value =>
+		optionalValue(talkConfig, value =>
 			Array.isArray(value) && value.some(condition =>
-				isObject(condition) && getConditionType(condition).startsWith('QUEST_COND_'))) ||
+				isObject(condition) && getConditionType(condition).startsWith('QUEST_COND_')), 'fallback talk begin conditions') ||
 		[];
 }
 
 function getTalkConfigNpcIds(talkConfig) {
 	const talkConfigKeys = getTalkConfigKeys();
 	return talkConfig[talkConfigKeys.npcIds] ||
-		Object.values(talkConfig).find(value =>
-			Array.isArray(value) && value.some(item => npcById.has(String(item)))) ||
+		optionalValue(talkConfig, value =>
+			Array.isArray(value) && value.some(item => npcById.has(String(item))), 'fallback talk npc ids') ||
 		[];
 }
 
 function getTalkConfigPoints(talkConfig) {
-	const params = Object.values(talkConfig).find(value =>
-		Array.isArray(value) && value.some(param => typeof param === 'string' && param.startsWith('[')));
+	const params = talkConfig[getTalkConfigKeys().points] ?? optionalValue(talkConfig, value =>
+		Array.isArray(value) && value.some(param => typeof param === 'string' && param.startsWith('[')), 'fallback talk points');
 	return parsePositionParams(params);
 }
 
 function getTalkConfigString(talkConfig, configuredKey, prefix) {
 	return talkConfig[configuredKey] ||
-		Object.values(talkConfig).find(value => typeof value === 'string' && value.startsWith(prefix)) ||
+		optionalValue(talkConfig, value => typeof value === 'string' && value.startsWith(prefix), `fallback ${prefix}`) ||
 		'';
 }
 
@@ -523,17 +514,15 @@ function getTalkConfigNextTalks(talkConfig) {
 	if (!nextTalkKeys) {
 		const keys = new Set([getTalkConfigKeys().nextTalks]);
 		for (const quest of getQuestList()) {
-			if (!objectHasValue(quest, 77104)) continue;
-			for (const sample of getObjectArrayValues(quest).flat()) {
-				if (!isObject(sample) || !objectHasValue(sample, 7710404)) continue;
-				for (const [key, value] of Object.entries(sample)) {
-					if (Array.isArray(value) && value.includes(7710413)) keys.add(key);
-				}
-			}
+			if (quest[getQuestKeys().questId] !== 77104) continue;
+			const row = resolveRow(getObjectArrayValues(quest).flat(), 'successor witness:7710404',
+				sample => isObject(sample) && objectHasValue(sample, 7710404) && objectHasStringValueIncluding(sample, 'Q7710404'));
+			keys.add(resolveField('tasks.next talks', [{ row, value: [7710412, 7710413] }]));
 		}
 		nextTalkKeys = Array.from(keys);
 	}
-	return nextTalkKeys.map(key => talkConfig[key]).find(Array.isArray) || [];
+	if (nextTalkKeys.length === 1) return talkConfig[nextTalkKeys[0]] || [];
+	return optionalValue(talkConfig, (value, key) => nextTalkKeys.includes(key) && Array.isArray(value), 'next talks') || [];
 }
 
 function getQuestTalkConfigs(quest, questId) {
@@ -541,16 +530,16 @@ function getQuestTalkConfigs(quest, questId) {
 	const configuredTalks = quest[keys.talkConfigs];
 	if (Array.isArray(configuredTalks)) return configuredTalks;
 
-	return Object.values(quest).find(value =>
+	return optionalValue(quest, value =>
 		Array.isArray(value) && value.some(talkConfig =>
-			isObject(talkConfig) && getTalkConfigId(talkConfig, questId))) || [];
+			isObject(talkConfig) && getTalkConfigId(talkConfig, questId)), 'fallback talk config list') || [];
 }
 
 function getConditionType(condition) {
 	const conditionKeys = getConditionKeys();
 	return condition[conditionKeys.type] ||
 		condition._type ||
-		Object.values(condition).find(value => typeof value === 'string' && value.startsWith('QUEST_')) ||
+		optionalValue(condition, value => typeof value === 'string' && value.startsWith('QUEST_'), 'fallback condition type') ||
 		'';
 }
 
@@ -558,7 +547,7 @@ function getConditionParams(condition) {
 	const conditionKeys = getConditionKeys();
 	return condition[conditionKeys.params] ||
 		condition._param ||
-		Object.values(condition).find(value => Array.isArray(value) && value.every(param => !isObject(param))) ||
+		optionalValue(condition, value => Array.isArray(value) && value.every(param => !isObject(param)), 'fallback condition params') ||
 		[];
 }
 
@@ -570,11 +559,14 @@ function makeConditionValue(type, value, index) {
 		return { talkId: numericValue };
 	}
 
-	if (/^QUEST_COND_.*STATE/.test(type) && index === 0 && canBeId) {
+	// OPEN_STATE, gadget/event states and STATE_INTERVAL are not quest-step
+	// state comparisons. Preserve their parameters without inventing step IDs.
+	const stepState = /^QUEST_COND_(?:QUEST_)?STATE_(?:NOT_)?EQUAL$/.test(type);
+	if (stepState && index === 0 && canBeId) {
 		return { stepId: numericValue };
 	}
 
-	if (/^QUEST_COND_.*STATE/.test(type) && index === 1 && canBeId) {
+	if (stepState && index === 1 && canBeId) {
 		return {
 			stateName: questStateNames[numericValue] || ''
 		};
@@ -743,7 +735,7 @@ function buildTalkStepMap(steps) {
 }
 
 function collateTask(language, quest) {
-	return require('../versions/tracking').record(() => collateTaskData(language, quest));
+	return collateTaskData(language, quest);
 }
 
 function collateTaskData(language, quest) {

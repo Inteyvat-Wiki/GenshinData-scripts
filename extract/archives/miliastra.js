@@ -2,6 +2,7 @@
 const { archive_image, source_excel, source_text, make_archive_item, archive_export } = require('./archiveSource');
 const { resourceIcon } = require('../../resources/miliastra');
 const { resolveMiliastraFields } = require('./fields');
+const { sourceOrder, withSortOrder } = require('../source-order');
 const tables = {
     costume: 'BeyondCostumeExcelConfigData',
     suit: 'BeyondCostumeSuitExcelConfigData',
@@ -117,9 +118,10 @@ function get_miliastra_export(lang) {
         return file;
     };
     for (const [id, row] of costumes) {
-        create('costume', id, row, 'nameTextMapHash', 'descriptionTextMapHash', [
+        const {data} = create('costume', id, row, 'nameTextMapHash', 'descriptionTextMapHash', [
             { reference: resource_hash(row[fields.costume_icon], `costume:${id}`), kind: 'icon' },
         ]);
+        Object.assign(data, withSortOrder(row.sortId));
     }
     for (const [id, row] of suits) {
         const images = [{ reference: resource_hash(row.iconHash, `suit:${id}`), kind: 'icon' }];
@@ -129,7 +131,8 @@ function get_miliastra_export(lang) {
             });
         // The description contains both the introductory paragraph and the full story.
         // Keep the raw TextMap string, including literal \n, formatting, and numeric prose.
-        create('suit', id, row, 'nameTextMapHash', 'descriptionTextMapHash', images);
+        const {data} = create('suit', id, row, 'nameTextMapHash', 'descriptionTextMapHash', images);
+        Object.assign(data, withSortOrder(row.sortId));
     }
     for (const [id, row] of catalogs) {
         create('catalog', id, row, 'nameTextMapHash', 'descTextMapHash', [
@@ -256,8 +259,10 @@ function get_miliastra_export(lang) {
                         }
                         const parent = ui_entries.get(category_entries[label[fields.slot_category]]);
                         if (type === 'costume' && parent && !file.data.classifications.some(value => value.id === String(label.configID))) {
+                            const order = sourceOrder(label.order);
                             file.data.classifications.push({ id: String(label.configID), group_id: String(parent.configID),
-                                group_name: source_text(lang, parent.nameTextMapHash), name: source_text(lang, label.nameTextMapHash) });
+                                group_name: source_text(lang, parent.nameTextMapHash), name: source_text(lang, label.nameTextMapHash),
+                                ...(order !== undefined ? { order } : {}) });
                         }
                         if (label[fields.slot_category])
                             categories.add(label[fields.slot_category]);

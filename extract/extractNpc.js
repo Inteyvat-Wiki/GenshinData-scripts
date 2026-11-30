@@ -3,7 +3,6 @@ require('./global.js');
 const fs = require('fs');
 const path = require('path');
 const { getTalkKeys, getText, getNpcName, makeDialog } = require('./dialogue.js');
-const { record } = require('../versions/tracking');
 
 const source = config.GenshinData_folder;
 const npcById = new Map(getExcel('NpcExcelConfigData').map(npc => [npc.id, npc]));
@@ -205,7 +204,7 @@ function collateNpcs(languageCode = 'CHS') {
 	const language = getLanguage(languageCode);
 	const result = {};
 	for (const group of getGroups().values()) {
-		const npc = record(() => collateNpc(language, group));
+		const npc = collateNpc(language, group);
 		if (npc.name && npc.entryTalks.length) result[`npc_${group.id}`] = npc;
 	}
 	return result;

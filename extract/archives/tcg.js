@@ -1,5 +1,6 @@
 // Source extraction belongs here; wiki-data consumes the exported genshin-db records.
-const { source_excel, source_text, archive_image, source_bin, archive_dialogue, archive_external_relation, make_archive_item, archive_export } = require('./archiveSource');
+const { source_excel, source_text, archive_image, group_talks, archive_dialogue, archive_external_relation, make_archive_item, archive_export } = require('./archiveSource');
+const { withSortOrder } = require('../source-order');
 const excel = (name) => source_excel(`${name}ExcelConfigData`);
 const by_id = (rows) => new Map(rows.map(row => [row.id, row]));
 const { work_time_text } = require('./tcg_work_time');
@@ -83,11 +84,6 @@ function resources(item, id, row, prefix) {
         }
     }
 }
-function group_talks(npc_id) {
-    const group = source_bin(`Talk/NpcGroup/${npc_id}.json`);
-    return group ? Object.values(group)
-        .find(value => Array.isArray(value) && value.some(talk => typeof talk?.id === 'number')) || [] : [];
-}
 function is_gcg_entry(talk) {
     return Object.values(talk).some(value => typeof value === 'string' && /(?:QuestDialogue\/GCG\/|(?:^|\/)GCG\/)/i.test(value)
         || Array.isArray(value) && value.some(condition => /^QUEST_COND_GCG_/.test(condition?.type || '')));
@@ -165,6 +161,7 @@ function get_tcg_export(lang) {
     for (const row of deck_cards) {
         const id = `card-${row.id}`, card = cards.get(row.id);
         const item = add(id, make_archive_item('GCGDeckCardExcelConfigData', row.id, 'card', '', ''));
+        Object.assign(item, withSortOrder(row.sortOrder));
         item.name = text(item, lang, card?.nameTextMapHash, 'card.name');
         if (!card)
             diagnostic(item, `missing_card_metadata:${row.id}`);
@@ -197,13 +194,24 @@ function get_tcg_export(lang) {
             image(item, id, materials.get(face.itemId)?.icon, kind);
             references(item, [`GCGCardFaceExcelConfigData:${face.id}:${face.cardFaceType}`]);
         }
-        external(item, 'character', row.relatedCharacterId, 'character');
+    }
+    // Despite its name, relatedCharacterId belongs to GCGChar/GCGDeckCard,
+    // not Avatar. Resolve after every card exists so table order is irrelevant.
+    for (const row of deck_cards) {
+        if (!row.relatedCharacterId) continue;
+        const item = items.get(`card-${row.id}`), target = `card-${row.relatedCharacterId}`;
+        if (cards.get(row.relatedCharacterId)?.cardType !== 'GCG_CARD_CHARACTER' || !items.has(target)) {
+            diagnostic(item, `missing_related_character_card:${row.relatedCharacterId}`);
+            continue;
+        }
+        relation(item, target, 'character');
     }
     for (const [table, type] of [['GCGDeckBack', 'card_back'], ['GCGDeckField', 'card_table']]) {
         for (const row of excel(table)) {
             // itemId is present even for the protobuf-default row with omitted id.
             const id = `${type}-${row.itemId}`;
             const item = add(id, make_archive_item(`${table}ExcelConfigData`, row.itemId, type, '', ''));
+            Object.assign(item, withSortOrder(row.order));
             item.name = text(item, lang, row.nameTextMapHash, 'name');
             item.description = text(item, lang, row.descTextMapHash, 'description');
             image(item, id, materials.get(row.itemId)?.icon, 'icon');

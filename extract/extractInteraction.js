@@ -65,20 +65,56 @@ function removeStaleFiles(rootPath, previousFiles, currentFiles) {
 	}
 }
 
-function copyFileIfChanged(sourcePath, targetPath) {
-	const sourceStat = fs.statSync(sourcePath);
-	let shouldCopy = true;
+function visitDialogActions(value, visit) {
+	if (!value || typeof value !== 'object') return;
+	const type = value.type ?? value._type;
+	if (type === 'DIALOG' || type === 'DIALOG_SELECT') visit(type, value);
+	for (const child of Object.values(value)) visitDialogActions(child, visit);
+}
 
-	if (fs.existsSync(targetPath)) {
-		const targetStat = fs.statSync(targetPath);
-		shouldCopy = sourceStat.size !== targetStat.size || sourceStat.mtimeMs > targetStat.mtimeMs + 1000;
-	}
+// The same Mondstadt conversation identifies the two payload fields even in
+// releases that rename them. Action IDs and branch group IDs are NOT dialog IDs.
+function dialogFields() {
+	const anchor = path.join(sourceRoot, 'QuestDialogue/AQ/Mengde1_306/Q30610.json');
+	if (!fs.existsSync(anchor)) return undefined;
+	const candidates = { DIALOG: new Set(), DIALOG_SELECT: new Set() };
+	visitDialogActions(JSON.parse(fs.readFileSync(anchor, 'utf8')), (type, action) => {
+		for (const [key, value] of Object.entries(action)) {
+			if (type === 'DIALOG' ? value === 3061001
+				: Array.isArray(value) && value.includes(3061007) && value.includes(3061008)) candidates[type].add(key);
+		}
+	});
+	return Object.fromEntries(Object.entries(candidates).map(([type, keys]) => {
+		if (keys.size !== 1) throw new Error(`interactions: cannot resolve ${type} ID field in ${anchor}`);
+		return [type, [...keys][0]];
+	}));
+}
 
-	if (!shouldCopy) return false;
+function interactionOutput(source, fields, filename) {
+	const record = JSON.parse(source);
+	if (!record || typeof record !== 'object' || Array.isArray(record) || Object.hasOwn(record, 'dialogIds'))
+		throw new Error(`interactions: expected a raw interaction object in ${filename}`);
+	const ids = new Set();
+	visitDialogActions(record, (type, action) => {
+		const scalar = type === 'DIALOG';
+		// Some source trees contain both readable and obfuscated scripts.
+		const readableKey = scalar ? 'dialogID' : 'dialogIDList';
+		const key = Object.hasOwn(action, readableKey) ? readableKey : fields?.[type] ?? readableKey;
+		const value = action[key];
+		if (value === undefined && fields) return; // An action may omit its payload.
+		const values = scalar ? [value] : value;
+		if (!Array.isArray(values) || !values.every(id => Number.isSafeInteger(id) && id >= 0))
+			throw new Error(`interactions: unresolved or invalid ${type} ${key} in ${filename}`);
+		for (const id of values) if (id > 0) ids.add(id);
+	});
+	// Add metadata without reserializing source numbers (some exceed JS integer precision).
+	return source.replace('{', `{"dialogIds":${JSON.stringify([...ids])}${Object.keys(record).length ? ',' : ''}`);
+}
 
+function writeIfChanged(targetPath, content) {
+	if (fs.existsSync(targetPath) && fs.readFileSync(targetPath, 'utf8') === content) return false;
 	fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-	fs.copyFileSync(sourcePath, targetPath);
-	fs.utimesSync(targetPath, sourceStat.atime, sourceStat.mtime);
+	fs.writeFileSync(targetPath, content);
 	return true;
 }
 
@@ -104,21 +140,6 @@ function writeManifest(manifestPath, files) {
 	fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, '\t'));
 }
 
-function exportToTarget(files, target) {
-	const previousFiles = getManifestFiles(target.manifest);
-	removeStaleFiles(target.root, previousFiles, files);
-
-	let copied = 0;
-	for (const relativePath of files) {
-		const sourcePath = path.join(sourceRoot, ...relativePath.split('/'));
-		const targetPath = getTargetPath(target.root, relativePath);
-		if (copyFileIfChanged(sourcePath, targetPath)) copied++;
-	}
-
-	writeManifest(target.manifest, files);
-	return copied;
-}
-
 function exportInteraction() {
 	const starttime = Date.now();
 	if (!fs.existsSync(sourceRoot)) {
@@ -127,7 +148,16 @@ function exportInteraction() {
 	}
 
 	const files = listJsonFiles(sourceRoot);
-	const copied = targets.reduce((sum, target) => sum + exportToTarget(files, target), 0);
+	const fields = dialogFields();
+	let copied = 0;
+	for (const file of files) {
+		const output = interactionOutput(fs.readFileSync(path.join(sourceRoot, file), 'utf8'), fields, file);
+		for (const target of targets) if (writeIfChanged(getTargetPath(target.root, file), output)) copied++;
+	}
+	for (const target of targets) {
+		removeStaleFiles(target.root, getManifestFiles(target.manifest), files);
+		writeManifest(target.manifest, files);
+	}
 	console.log(`done interactions: ${files.length} files, ${copied} updated in ${(Date.now() - starttime) / 1000} seconds`);
 }
 

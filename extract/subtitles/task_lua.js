@@ -17,18 +17,20 @@ function has_bubbles(root) {
     return root.constants.some(value => lua_bubble_methods.has(value)) || root.children.some(has_bubbles);
 }
 function get_task_lua_placements(mode) {
+    if (!['narration', 'speech_bubble'].includes(mode)) throw new Error(`Unknown task subtitle mode: ${mode}`);
     if (placements)
         return placements[mode];
     if (!fs.existsSync(lua_path))
         throw new Error('Task subtitles require Lua input: configure Lua_folder or GENSHIN_LUA_PATH (' + lua_path + ')');
-    placements = { narration: new Map(), speech_bubble: new Map() };
+    // Publish the memoized result only after every input has been processed.
+    // Otherwise a failed first call can make the second language look complete.
+    const nextPlacements = { narration: new Map(), speech_bubble: new Map() };
     const chunks = files(lua_path).filter(file => /\.(luac|lua|bytes|bin)$/i.test(file)).flatMap(file => {
         try {
             return [{ file, root: read_lua(file) }];
         }
         catch (error) {
-            console.warn(`task Lua: ${file}: ${String(error)}`);
-            return [];
+            throw new Error(`task Lua bytecode: ${file}: ${String(error)}`, { cause: error });
         }
     });
     if (!chunks.length) throw new Error(`No Lua bytecode found at ${lua_path}; refusing to export empty task subtitles`);
@@ -46,12 +48,11 @@ function get_task_lua_placements(mode) {
                 configs.set(data.MainID, data);
         }
         catch (error) {
-            console.warn(`task Lua: ${file}: ${String(error)}`);
+            throw new Error(`task Lua quest config: ${file}: ${String(error)}`, { cause: error });
         }
     }
     for (const id of ambiguous) {
-        configs.delete(id);
-        console.warn(`task Lua: ambiguous config for Quest ${id}`);
+        throw new Error(`task Lua: ambiguous config for Quest ${id}`);
     }
     const shares = new Map(), ambiguous_shares = new Set();
     for (const { file, root } of chunks) {
@@ -65,12 +66,11 @@ function get_task_lua_placements(mode) {
                 shares.set(share.id, share.data);
         }
         catch (error) {
-            console.warn(`task Lua: ${file}: ${String(error)}`);
+            throw new Error(`task Lua share config: ${file}: ${String(error)}`, { cause: error });
         }
     }
     for (const id of ambiguous_shares) {
-        shares.delete(id);
-        console.warn(`task Lua: ambiguous share config for Quest ${id}`);
+        throw new Error(`task Lua: ambiguous share config for Quest ${id}`);
     }
     for (const { file, root } of chunks) {
         const inspector = new LuaInspector(path.relative(lua_path, file), root, configs);
@@ -78,8 +78,7 @@ function get_task_lua_placements(mode) {
             inspector.load();
         }
         catch (error) {
-            console.warn(`task Lua: ${file}: ${String(error)}`);
-            continue;
+            throw new Error(`task Lua actor: ${file}: ${String(error)}`, { cause: error });
         }
         if (!inspector.owner)
             continue;
@@ -90,8 +89,7 @@ function get_task_lua_placements(mode) {
             bubble_inspector?.load();
         }
         catch (error) {
-            console.warn(`task Lua: ${file}:speech_bubble: ${String(error)}`);
-            bubble_inspector = undefined;
+            throw new Error(`task Lua speech bubble: ${file}: ${String(error)}`, { cause: error });
         }
         for (const method of Object.keys(inspector.actor)) {
             const match = method.match(/^OnSub(Start|Finish|Failed)(\d+)$/);
@@ -105,10 +103,9 @@ function get_task_lua_placements(mode) {
                     calls = (kind === 'speech_bubble' ? bubble_inspector : inspector).inspect(method, kind);
                 }
                 catch (error) {
-                    console.warn(`task Lua: ${file}:${method}:${kind}: ${String(error)}`);
-                    continue;
+                    throw new Error(`task Lua: ${file}:${method}:${kind}: ${String(error)}`, { cause: error });
                 }
-                const entries = placements[kind].get(inspector.owner) || [];
+                const entries = nextPlacements[kind].get(inspector.owner) || [];
                 for (const call of calls) {
                     if (kind === 'narration' && !/^(QuestNarratorTask|NarratorOnlyTask(?:ByData(?:SpecifyingResumeReminder|WithPriority)?|Legacy)?|NpcNarratorOnlyTaskByData|NarratorTask(?:ByData|Legacy)?|WarningNarratorTask|ShowReminder|SayReminder)$/.test(call.method))
                         continue;
@@ -119,10 +116,11 @@ function get_task_lua_placements(mode) {
                     if (!duplicate)
                         entries.push({ step: Number(match[2]), event: match[1].toLowerCase(), call });
                 }
-                placements[kind].set(inspector.owner, entries);
+                nextPlacements[kind].set(inspector.owner, entries);
             }
         }
     }
+    placements = nextPlacements;
     console.log(`task Lua: ${chunks.length} chunks, ${[...placements.narration.values()].reduce((n, entries) => n + entries.length, 0)} narration calls, ${[...placements.speech_bubble.values()].reduce((n, entries) => n + entries.length, 0)} bubble events`);
     return placements[mode];
 }
