@@ -12,7 +12,7 @@
     "./package.json": "./package.json"
   },
   "engines": { "node": ">=22.13" },
-  "files": ["index.js", "index.d.ts", "runtime-config.js", "runtime-paths.js", "main.js", "archives.js", "misc.js", "subtitles.js", "cache/", "extract/", "versions/", "resources/*.js", "resources/*.d.ts", "resources/README.md", "!resources/*.test.js", "scripts/publish/disabled.cjs", "LICENSE", "LICENSES/", "NOTICES.md", "docs/", "README.md"],
+  "files": ["index.js", "index.d.ts", "runtime-config.js", "runtime-paths.js", "main.js", "archives.js", "misc.js", "subtitles.js", "cache/", "extract/", "versions/", "resources/*.js", "resources/*.d.ts", "resources/README.md", "resources/region-intro-images/", "!resources/*.test.js", "scripts/publish/disabled.cjs", "LICENSE", "LICENSES/", "NOTICES.md", "docs/", "README.md"],
   "scripts": {
     "prepublishOnly": "node scripts/publish/disabled.cjs",
     "test:unit": "node scripts/test-unit.cjs",

@@ -46,6 +46,7 @@ function exportGenshinData() {
 	exportData('animals', require('./extract/extractAnimal'));
 	exportData('namecards', require('./extract/extractNamecard'));
 	exportData('geographies', require('./extract/extractGeography'));
+	exportData('regionintros', require('./extract/extractRegionIntro'), false, false, ['CHS', 'EN']);
 	exportData('dungeons', require('./extract/extractDungeon'));
 	exportData('maplayers', require('./extract/extractMapLayer'));
 	exportData('achievements', require('./extract/extractAchievement'));

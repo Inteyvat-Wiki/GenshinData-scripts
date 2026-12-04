@@ -65,13 +65,7 @@ global.isSpecialTraveler = function(data) { return data.id === 10000134 || data.
 global.getPlayerElement = function(SkillDepotId) { let tmp = xskilldepot.find(ele => ele.id === SkillDepotId); return tmp === undefined || tmp.talentStarName === undefined ? tmp : tmp.talentStarName.split('_').pop(); }
 global.getLanguage = function(abbriev) { return getTextMap(abbriev.toUpperCase()); }
 global.normalizeStr = function(str) { return str.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
-global.makeFileName = function(str, lang) {
-	return normalizeStr(str)
-		.toLowerCase()
-		.replace(/[^a-z0-9\s]+/g, '')
-		.replace(/\s+/g, '_')
-		.replace(/^_+|_+$/g, '');
-}
+global.makeFileName = require('./filename');
 global.convertBold = function(str, removeBold) { return str.replace(/<color=#FFD780FF>(.*?)<\/color>/gi, removeBold ? '$1' : '**$1**'); }
 global.convertLinkToBold = function(str, removeBold) {
 	str = str.replace(/{LINK#.*?}(.*?){\/LINK.*?}/gi, removeBold ? '$1' : '**$1**');

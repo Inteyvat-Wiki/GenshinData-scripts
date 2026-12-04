@@ -5,12 +5,13 @@ const extractors = {
     foods: 'Food', questitems: 'QuestItem', materials: 'Material', books: 'Book', documents: 'Document',
     domains: 'Domain', enemies: 'Enemy', outfits: 'Outfit', windgliders: 'WindGlider', weaponskins: 'WeaponSkin', animals: 'Animal',
     namecards: 'Namecard', geographies: 'Geography', dungeons: 'Dungeon', maplayers: 'MapLayer', maps: 'Maps',
+    regionintros: 'RegionIntro',
     achievements: 'Achievement', achievementgroups: 'AchievementGroup', adventureranks: 'AdventureRank',
     crafts: 'Craft', emojis: 'Emoji', emojisets: 'EmojiSet', voiceovers: 'Voiceover',
 };
 const languages = { CHS: 'ChineseSimplified', CHT: 'ChineseTraditional', DE: 'German', EN: 'English', ES: 'Spanish',
     FR: 'French', ID: 'Indonesian', IT: 'Italian', JP: 'Japanese', KR: 'Korean', PT: 'Portuguese', RU: 'Russian', TH: 'Thai', TR: 'Turkish', VI: 'Vietnamese' };
-const archives = new Set(['serenitea', 'tcg', 'miliastra', 'misc', 'tasksubtitles', 'maps']);
+const archives = new Set(['serenitea', 'tcg', 'miliastra', 'misc', 'tasksubtitles', 'maps', 'regionintros']);
 function select(options) {
     if (!Array.isArray(options.folders) || !options.folders.length) throw new Error('Specify non-empty folders to prepare');
     const folders = [...new Set(options.folders)].sort();

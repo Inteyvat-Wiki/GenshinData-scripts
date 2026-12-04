@@ -135,11 +135,15 @@ async function prepare(options = {}) {
             require('../resources/world-areas').readResourceCache(resourceCaches.MAP_WORLD_AREA_RESOURCE_CACHE);
             require('../resources/map-area-configs').readResourceCache(resourceCaches.MAP_AREA_CONFIG_RESOURCE_CACHE);
         }
-        const resourceState = () => Object.entries(resourceCaches).map(([name, file]) => {
-            const cache = readJSON(file);
-            for (const input of cache.inputs || []) if (fileHash(input.file) !== input.sha256) throw new Error(`Stale resource lookup input: ${input.file}`);
-            return [name, fileHash(file)];
-        });
+        const regionIntroImages = selection.folders.includes('regionintros') ? require('../resources/region-intro-images').imageFiles() : [];
+        const resourceState = () => [
+            ...Object.entries(resourceCaches).map(([name, file]) => {
+                const cache = readJSON(file);
+                for (const input of cache.inputs || []) if (fileHash(input.file) !== input.sha256) throw new Error(`Stale resource lookup input: ${input.file}`);
+                return [name, fileHash(file)];
+            }),
+            ...regionIntroImages.map(file => [path.relative(project, file).replaceAll('\\', '/'), fileHash(file)]),
+        ];
         const resources = resourceState();
         const extractKey = digest(JSON.stringify({ ...selection, code, sourceTree: source.tree, lua, resources }));
         let snapshots, historyId = null;
