@@ -5,6 +5,9 @@ function collateMaps(language) {
     require('./global');
     source ||= createSource(config.GenshinData_folder, (lang, hash) => getLanguage(lang)[String(hash)] || '');
     const records = buildMaps(language, source);
+    const crossSceneCache = process.env.MAP_CROSS_SCENE_RESOURCE_CACHE;
+    Object.assign(records, require('./maps/cross-scenes').crossSceneRecords(source, language,
+        crossSceneCache && require('../resources/map-cross-scenes').readResourceCache(crossSceneCache)));
     if (process.env.MAP_LIMIT_OUTLINE_RESOURCE_CACHE) {
         const outlines = require('../resources/map-limit-outlines').readResourceCache(process.env.MAP_LIMIT_OUTLINE_RESOURCE_CACHE).outlines;
         const limits = Object.values(records).filter(record => record.kind === 'limit_region');
@@ -18,7 +21,7 @@ function collateMaps(language) {
         // mapBase() verifies the prefab cache and all serialized source hashes.
         const prefab = JSON.parse(require('node:fs').readFileSync(base.plan.prefabCacheFile, 'utf8'));
         Object.assign(records, labels.surfaceLabelRecords(labels.buildSurfaceLabels(base, prefab),
-            process.env.MAP_BASE_RESOURCE_CACHE, { source, language, catalogue: records }));
+            process.env.MAP_BASE_RESOURCE_CACHE, { source, language }));
     }
     if (process.env.MAP_FOG_RESOURCE_CACHE) Object.assign(records, require('./maps/fog').fogRecords(
         require('../resources/map-fog').readResourceCache(process.env.MAP_FOG_RESOURCE_CACHE), process.env.MAP_FOG_RESOURCE_CACHE));
@@ -39,6 +42,9 @@ function collateMaps(language) {
     if (effects) Object.assign(records, require('../resources/map-effects').readResourceCache(effects).records);
     const levelTags = process.env.MAP_LEVEL_TAG_RESOURCE_CACHE;
     if (levelTags) require('./maps/level-tag-groups').annotateLevelTagStates(records, require('../resources/level-tag-groups').readResourceCache(levelTags));
+    // Only the combined catalogue can detect collisions between native list,
+    // static surface and layered labels. SubArea rules remain on world_area.
+    require('./maps/place-name-rules').linkPlaceNameRules(records);
     return records;
 }
 module.exports = collateMaps;

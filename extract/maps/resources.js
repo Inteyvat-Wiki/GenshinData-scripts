@@ -110,10 +110,6 @@ function resourceRecords(cache, file, { source, language, catalogue = {} } = {})
         const relations = [];
         if (group) relations.push({ role: 'group', category: 'maps', id: `layer-group-${group.id}` });
         if (sceneId !== undefined) relations.push({ role: 'scene', category: 'maps', id: `scene-${sceneId}` });
-        // PlaceNameID is a serialized GameObject name, not a generated TextMap
-        // key. Only exact names select rules; a similarly named text is no proof.
-        const nameRules = label.gameObjectName ? Object.values(catalogue).filter(item => item.kind === 'label' && item.data.place_name_id === label.gameObjectName) : [];
-        for (const rule of nameRules) relations.push({ role: 'name_rule', category: 'maps', id: rule.id });
         records[id] = { schema: 1, id, kind: 'map_place', name, description: '',
             texts: hash ? [{ role: 'name', text: name, hash: String(hash) }] : [], relations,
             data: { text_key: label.textKey, root_name: label.rootName, source_entry: label.entry, layout: label.geometry,

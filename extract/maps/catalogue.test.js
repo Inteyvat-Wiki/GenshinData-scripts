@@ -133,10 +133,14 @@ test('dungeon entrance text uses scene plus point ID and public links never use 
     assert(!records['point-3-100'].relations.some(r => r.category === 'dungeons'));
 });
 
+const statueCities = [
+    { cityId: 1, areaIdVec: [2], titleKey: 272562616, bodyKey: 3971725780 },
+    { cityId: 2, areaIdVec: [5], titleKey: 2121291984, bodyKey: 343060548 },
+];
 test('waypoints and statues retain category variants and resolve city text without treating TOWER exits as statues', () => {
     const records = buildMaps('EN', fixture({
         WorldAreaConfigData: [{ id: 1200, sceneID: 3, areaID1: 2, towerPointId: 4 }],
-        CityConfigData: [{ cityId: 1, areaIdVec: [2], cityGoddnessNameTextMapHash: 21, cityGoddnessDescTextMapHash: 22 }],
+        CityConfigData: statueCities,
         ManualTextMapConfigData: [{ textMapId: 'WAYPOINT', textMapContentTextMapHash: 23 }],
     }, {
         'Global/Mark/ConfigMarkGlobal': { markIconConfig: {
@@ -145,8 +149,9 @@ test('waypoints and statues retain category variants and resolve city text witho
         } },
         'Scene/Point/scene3_point': { points: { 4: { $type: 'BHJILFMHGEE', type: 'TOWER' }, 5: { $type: 'BHJILFMHGEE' } } },
         'Scene/Point/scene1004_point': { points: { 4: { $type: 'BHJILFMHGEE', type: 'TOWER' }, 9: { $type: 'BHJILFMHGEE', subtype: 'MOONTOWER' } } },
-    }, { 21: 'Statues of The Seven - Anemo', 22: 'Original statue text', 23: 'Teleport Waypoint' }));
+    }, { 272562616: 'Statues of The Seven - Anemo', 3971725780: 'Original statue text', 23: 'Teleport Waypoint' }));
     assert.equal(records['point-3-4'].name, 'Statues of The Seven - Anemo');
+    assert.equal(records['point-3-4'].description, 'Original statue text');
     assert.equal(records['point-3-4'].data.name_source, 'city_statue');
     assert.equal(records['point-3-5'].name, 'Teleport Waypoint');
     assert.equal(records['point-3-5'].data.icon_source, 'category-preview');
@@ -161,10 +166,11 @@ test('waypoints and statues retain category variants and resolve city text witho
 test('ambiguous cities and untranslated city text never choose another name', () => {
     const make = cities => buildMaps('EN', fixture({ WorldAreaConfigData: [{ id: 1, sceneID: 3, areaID1: 2, towerPointId: 4 }], CityConfigData: cities },
         { 'Scene/Point/scene3_point': { points: { 4: { $type: 'BHJILFMHGEE' } } } }));
-    const city = { cityId: 1, areaIdVec: [2], cityGoddnessNameTextMapHash: 21 };
-    assert.equal(make([city])['point-3-4'].name, '');
-    assert(make([city])['point-3-4'].diagnostics.includes('missing_text:name:21'));
-    assert(make([city, { ...city, cityId: 2 }])['point-3-4'].diagnostics.includes('statue_city_unresolved:2'));
+    const item = make(statueCities)['point-3-4'];
+    assert.equal(item.name, '');
+    assert(item.diagnostics.includes('missing_text:name:272562616'));
+    assert(make([...statueCities, { ...statueCities[0], cityId: 3 }])['point-3-4'].diagnostics.includes('statue_city_unresolved:2'));
+    assert.throws(() => make(statueCities.map(c => ({ ...c, competingKey: c.titleKey }))), /statueName.*ambiguous/);
 });
 
 test('activity references and entrance requirements are not promoted to point lifetimes or visibility', () => {

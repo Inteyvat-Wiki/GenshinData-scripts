@@ -16,6 +16,16 @@ function worldAreaFields(rows) {
         { row: byId(rows, 'WorldArea', 1101), value: 3060720010 },
     ]) };
 }
+function cityStatueFields(rows) {
+    if (!rows.length) return {};
+    const city = id => resolveRow(rows, `CityConfigData:${id}`, row => row.cityId === id);
+    const mondstadt = city(1), liyue = city(2);
+    // TextMap hashes for the Anemo/Geo statue titles and their regional descriptions.
+    return {
+        statueName: resolveField('maps.city.statueName', [{ row: mondstadt, value: 272562616 }, { row: liyue, value: 2121291984 }]),
+        statueDescription: resolveField('maps.city.statueDescription', [{ row: mondstadt, value: 3971725780 }, { row: liyue, value: 343060548 }]),
+    };
+}
 function groupFields(rows) {
     if (!rows.length) return {};
     const row = byId(rows, 'MapLayerGroup', 31101);
@@ -148,4 +158,4 @@ function npcConditionFields(input) {
         row => Object.values(row).some(value => isDeepStrictEqual(value, [108502])));
     return { npcIds: valueField('npc.conditionIds', condition, [108502]) };
 }
-module.exports = { worldAreaFields, groupFields, floorFields, layerFields, pointFields, pointStructure, pointClasses, questFields, questStructure, regionFields, npcConditionFields };
+module.exports = { worldAreaFields, cityStatueFields, groupFields, floorFields, layerFields, pointFields, pointStructure, pointClasses, questFields, questStructure, regionFields, npcConditionFields };

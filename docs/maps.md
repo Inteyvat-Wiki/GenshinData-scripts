@@ -65,6 +65,8 @@ const floor = snapshot.getRecord('English', 'maps', 'floor-3270303');
 
 2026-11-01 后续补充位于 `extract/maps/point-details.js`。普通传送点取得 `MarkTransPoint` 的通用原文；`WorldArea.sceneID+towerPointId` 确认的神像，沿 `areaID1 → CityConfigData.areaIdVec` 唯一关联 `cityGoddnessNameTextMapHash/cityGoddnessDescTextMapHash`。`InCityData` 是此来源指示，不作为 ManualTextMap 键查找。点自身的文字优先；城市原文缺译仍保持缺失。实际例子 `point-3-4 → WorldArea 1200 → City 1 → 272562616/3971725780` 为“七天神像-风”及其说明；`point-3-5 → MarkTransPoint → 3495190929/3489192193` 为“传送锚点”及通用说明。
 
+城市神像名和描述的字段名不是跨版本契约。按蒙德、璃月的神像标题和描述 TextMap 哈希分别推断同一张表的两列，再取关联城市的值，不按城市号拼接名称（如「新月神像」）。更新游戏版本时如校准失败，核对这两个城市在中英 TextMap（含 Medium）中的原文与哈希，不硬编码新混淆键。
+
 `NPFLMLBMDLL` 对应历史具名的 `dungeonEntryType`，以历史 `cbe446c9e60` 与当前场景 3 的点 45/48 的位置、物件编号和类型值核对。入口表的 `DUNGEON_ENTRY_TYPE_TRIAL` 是当前 13 个征讨领域入口（例如 `point-3-38 → DungeonEntry 1006`），不是角色试用；`DUNGEON_ENTRY_TYPE_OBSCURAE` 对应 `point-3-45` 深境螺旋。这两类及每日秘境可按已关联类别选择参考图标。
 
 新增 `icon_source:category-preview` 明确表示类别参考图标；不是已经还原的运行时状态选择。`locked_map_icon/unexplored_map_icon` 分别保留配置变体，PNG 按关系复用。锚点锁定与解锁可共用 PNG 而通过 `materialIndex:1` 区分，未模拟该材质。带 `subtype` 的特殊传送点不套用普通锚点资料：当前 `MOONTOWER` 有 9 个点，例如 `point-102-9/23`；同样，未被 WorldArea 神像引用确认的 `type:TOWER` 室内传送点也不作为神像。静态名称、图标引用和玩家状态分别保留。

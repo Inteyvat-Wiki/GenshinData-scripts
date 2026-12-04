@@ -24,7 +24,8 @@ function categoryProfile(row, kind, entryCategory, entryTypeField) {
         return PROFILES[row[entryTypeField]] || PROFILES[category] || PROFILES.domain;
     }
 }
-function enrichPointDetails({ item, row, entry, worldAreas, rows, text, entryTypeField }) {
+function enrichPointDetails({ item, row, entry, worldAreas, rows, text, fields }) {
+    const entryTypeField = fields.entryType;
     if (row.subtype !== undefined) {
         item.data.transport_subtype = row.subtype;
         item.source.fields.push('subtype');
@@ -41,7 +42,7 @@ function enrichPointDetails({ item, row, entry, worldAreas, rows, text, entryTyp
         if (candidates.length === 1 && areas.every(area => candidates[0].areaIdVec.includes(area.areaID1))) {
             const city = candidates[0];
             item.data.statue_city_id = city.cityId;
-            for (const [role, field, direct] of [['name', 'cityGoddnessNameTextMapHash', 'titleTextID'], ['description', 'cityGoddnessDescTextMapHash', 'descTextID']]) {
+            for (const [role, field, direct] of [['name', fields.statueName, 'titleTextID'], ['description', fields.statueDescription, 'descTextID']]) {
                 if (row[direct] || item.data[`${role}_source`] || !city[field]) continue;
                 item[role] = text(item, city[field], role);
                 item.data[`${role}_source`] = 'city_statue';

@@ -92,16 +92,12 @@ function buildSurfaceLabels(base, prefab, readBytes = fs.readFileSync) {
     assert.equal(new Set(labels.map(label => label.id)).size, labels.length, 'Duplicate surface map labels');
     return labels;
 }
-function surfaceLabelRecords(labels, file, { source, language, catalogue = {} }) {
+function surfaceLabelRecords(labels, file, { source, language }) {
     const textIds = new Map(source.excel('ManualTextMapConfigData').map(row => [row.textMapId, row.textMapContentTextMapHash]));
     return Object.fromEntries(labels.map(label => {
         const id = `map-place-${label.id.replace(/^map-label-/, '')}`, hash = textIds.get(label.textKey);
         const name = hash ? source.text(language, String(hash)) || '' : '';
         const relations = [{ role: 'scene', category: 'maps', id: `scene-${label.sceneId}` }];
-        // Static objects retain the existing exact GameObject-name association.
-        // List entries do not establish which name-rule target type is used.
-        if (!label.nativeLabel) for (const rule of Object.values(catalogue).filter(record => record.kind === 'label'
-            && record.data.place_name_id === label.gameObjectName)) relations.push({ role: 'name_rule', category: 'maps', id: rule.id });
         return [id, { schema: 1, id, kind: 'map_place', name, description: '',
             texts: hash ? [{ role: 'name', text: name, hash: String(hash) }] : [], relations,
             data: { text_key: label.textKey, root_name: label.rootName, source_entry: label.entry, scene_id: label.sceneId,

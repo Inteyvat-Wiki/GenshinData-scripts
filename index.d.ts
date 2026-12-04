@@ -3,7 +3,7 @@ export interface PreparationOptions {
     sourceRoot?: string;
     cacheRoot?: string;
     luaRoot?: string;
-    resourceCaches?: { miliastra?: string; profileFrames?: string; maps?: string; mapIcons?: string; worldAreas?: string; mapAreaConfigs?: string; mapBase?: string; mapFog?: string; mapEffects?: string; mapLimitOutlines?: string; levelTags?: string };
+    resourceCaches?: { miliastra?: string; profileFrames?: string; maps?: string; mapIcons?: string; worldAreas?: string; mapAreaConfigs?: string; mapBase?: string; mapFog?: string; mapEffects?: string; mapLimitOutlines?: string; levelTags?: string; mapCrossScenes?: string };
     folders: string[];
     languages?: string[];
     versions?: boolean;

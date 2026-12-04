@@ -49,7 +49,7 @@ Stencil 与本场景背景材质一致即可，不再固定为 129。分组名�
 
 `extract/maps/surface-labels.js` 解析 `MonoLevelMapNames` 的两组坐标列表，并接入底图 prefab 的 `MonoLocalizedText`。正常 `collateMaps` 使用已验证的 `MAP_BASE_RESOURCE_CACHE` 及其 prefab 缓存，无新增提取参数。场景由底图控制器的 GameObject 引用确定；静态文字沿已解析祖先引用查找根对象，不按同名 prefab 猜配。
 
-7.1 列表的 32 字节 MonoBehaviour 头后为布局字和两组（控制字、模板 PPtr、数组长度、条目）。每条含 uint32、两个 float32、名称 ID、TextMap 键、末尾 uint32。解析器检查脚本类、Unity 版本、有限坐标、组内 ID 唯一性和字节完全消费；未确认控制字仅保留在 `native_label`，不生成显示条件。稳定 ID 包含组号，避免两组复用 `1_1` 等名称 ID 时覆盖。动态条目的改名规则关联未确认，不按相同 ID 强行关联。
+7.1 列表的 32 字节 MonoBehaviour 头后为布局字和两组（控制字、模板 PPtr、数组长度、条目）。每条含 uint32、两个 float32、名称 ID、TextMap 键、末尾 uint32。解析器检查脚本类、Unity 版本、有限坐标、组内 ID 唯一性和字节完全消费；未确认控制字仅保留在 `native_label`，不生成显示条件。稳定 ID 包含组号，避免两组复用 `1_1` 等名称 ID 时覆盖。
 
 坐标沿用底图投影：`worldX = uiY * scale + offsetX`、`worldZ = -uiX * scale + offsetZ`。还检查根对象和 `PlaceNames`／`AreaNames` 容器的平移、旋转、缩放及中心枢轴，变化则拒绝解析。静态文字沿用矩形中心。这是文字排版位置，不是地点入口。
 
@@ -58,6 +58,24 @@ Stencil 与本场景背景材质一致即可，不再固定为 129。分组名�
 `MapMoonCanon` 的同类组件来自 `11331095.blk`、Offset `28278831`、PathID `-5098054744814997069`，包含 `UI_MAP_AREA900_TITLE_1 → 1319773390 → 伊比尼伯龙之眼`。静态例子 `MapAbyssalPalace` 的 PathID `-8637477107220555099`：`UI_MAP_AREA200_TITLE_4 → 783503514 → 蛇心之地`，UI 中心 `(59.5,-202.5)` 经 scene 5 投影得 `(-298,274)`。
 
 当前列表共 310 条（主世界 297、scene 102 共 13），其他底图根对象共 49 条静态文字，统一输出 `map_place`。`cache/enrich-map-labels.js CACHE SNAPSHOT BASE_CACHE SOURCE_REPO` 可增补已有快照；使用快照 Git 修订的 ManualTextMap、普通及 Medium 双语 TextMap，先核对原有标签的哈希和原文，不重新解析更新后的其他表。显示选择由 wiki-data 显式目录维护。
+
+### 条件地名：场景文字、区域名和底图是三个目标
+
+`place-name-rules.js` 汇齐静态和列表形式的 `map_place`，按 `PlaceNameConfigData` 的目标和 `MapTagDataConfigData.sceneIdList` 限定场景，再精确匹配原生 `place_name_id`。3.2 的 `PlaceNameConfig.type` 枚举为 Map=0、SubArea=1，`MapTagType.BigWorld` 为 0；缺省取零值，并非匹配所有地图。不同标签类型共用场景、同标签类型指向多个场景、同一场景多个同名 ID 时都不猜配。不使用翻译、坐标、资源哈希 ID 或未经解释的控制字。目标为 SubArea 的行即使带有 placeNameID，也只走独立区域关联。
+
+7.1 核验（数据修订 `792978e5503ecfba73dcb3562ed44a0d35a2abe2`）：
+
+| 目标 | 默认文字 / 源键 | 切换证据 |
+| --- | --- | --- |
+| scene 3 地图文字 | BigWorld_Map / MonoLevelMapNames 第 0 组偏移 5676，`26_2 → UI_MAP_AREA26_TITLE_2 → 364614943`，沙之眼 / Eye of the Sands | `name_rule → label-40`：Map，placeNameID=26_2，SwitchName，替换哈希 2557506272，圣显厅 / Khaj-Nisut |
+| scene 3 区域名 | `world-area-4702`，LEVEL_2，areaID2=2602，原名哈希 850539830 | `name_rule → label-36`：SubArea，subAreaID=2602，SwitchName，替换哈希 2215081832；没有从场景文字借用规则 |
+| 底图变化 | `map-area-37`，MapAreaConfigData 的 LEVEL_TAG 模式；ConfigMapArea[37] 指向 Map_Deshret_Grp_26_01 | Series 23，初始 tag 66；步骤 7305520 的 finish 执行 CHANGE_SCENE_LEVEL_TAG(63)，tag 63 的 map_areas 指向 37。这不是地名条件。 |
+
+前两行的条件均为 `Quest("7305437", "2")`，已有 `condition_quest → quest_step/7305437`；其任务是《阿赫玛尔的秘密》，该步骤以完成同号对话为完成条件。PlaceNameConfig 的 conditionParam2 是字符串，**步骤如何完成不等于地名何时切换**。未核验地点名的客户端比较器，不赋予 `"2"` 完成、进行中或永久解锁含义；Open / Close 也不当成 SwitchName。
+
+7.2 修订 `d7f2135c7eb0052e842e0f187f4e5bb88c304737` 的 PlaceNameConfigData 第 36、40 行已交叉核对：上述 actionType、conditionType、conditionParam1/2 及两枚 switchNameTextMapHash 均一致。两行另有数值字段，不用它取代有明确定义的替换文案键。地图组件记录 ID 可以随资源版本变化，不作为跨版本关联键。
+
+已有包含地点、标签和规则的快照可在隔离的 staging 缓存中运行 `node cache/enrich-map-labels.js --rules-only CACHE_ROOT CURRENT_SNAPSHOT_ID`。只从这三类记录重建 `map_place.relations[role=name_rule]`，不读游戏表、不重新提取资源；有变化时正常校验并发布**本地**子快照（移动该缓存的 current 指针），无变化则返回原快照。只读核验可单独在内存调用 `linkPlaceNameRules(catalogue)` 查看变动记录。
 
 ## 分层地点角标（2026-11-03）
 

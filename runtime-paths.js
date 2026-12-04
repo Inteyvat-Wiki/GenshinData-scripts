@@ -8,6 +8,7 @@ const resourcePaths = {
     mapAreaConfigs: ['MAP_AREA_CONFIG_RESOURCE_CACHE', 'map-area-configs.json'],
     maps: ['MAP_RESOURCE_CACHE', 'maps.json'],
     mapIcons: ['MAP_ICON_RESOURCE_CACHE', 'map-icons.json'],
+    mapCrossScenes: ['MAP_CROSS_SCENE_RESOURCE_CACHE', 'map-cross-scenes.json'],
     mapBase: ['MAP_BASE_RESOURCE_CACHE', 'map-base.json'],
     mapFog: ['MAP_FOG_RESOURCE_CACHE', 'map-fog.json'],
     mapEffects: ['MAP_EFFECT_RESOURCE_CACHE', 'map-effects.json'],

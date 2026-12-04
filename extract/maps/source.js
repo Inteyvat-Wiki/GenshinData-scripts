@@ -22,6 +22,10 @@ function createSource(root, text, options = {}) {
     return {
         extended: true,
         excel: table => read(`ExcelBinOutput/${table}.json`),
+        optionalExcel: table => {
+            const file = `ExcelBinOutput/${table}.json`;
+            return fs.existsSync(path.join(root, file)) ? read(file) : [];
+        },
         bin: file => {
             if (/^Scene\/WorldArea(?:\/|$)/i.test(file)) throw new Error('WorldArea geometry must come from client resources');
             if (file === 'Map/MapArea/ConfigMapArea') return areaConfigs().configs;

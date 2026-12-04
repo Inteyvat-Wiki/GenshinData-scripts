@@ -1,7 +1,7 @@
 // Lazy public namespaces: importing this API never reads resource/game inputs.
 const modules = {
     worldAreas: './world-areas', mapAreaConfigs: './map-area-configs',
-    mapIcons: './map-icons', mapAtlas: './map-atlas', maps: './maps',
+    mapIcons: './map-icons', mapAtlas: './map-atlas', maps: './maps', mapCrossScenes: './map-cross-scenes',
     mapEntries: './map-entries', mapBase: './map-base', mapFog: './map-fog',
     mapLimitOutlines: './map-limit-outlines', mapEffects: './map-effects',
     levelTags: './level-tag-groups', miliastra: './miliastra',

@@ -113,6 +113,8 @@ async function prepare(options = {}) {
             resourceCaches.MAP_RESOURCE_CACHE = path.resolve(options.resourceCaches?.maps || process.env.MAP_RESOURCE_CACHE);
         if (selection.folders.includes('maps') && (options.resourceCaches?.mapIcons || process.env.MAP_ICON_RESOURCE_CACHE))
             resourceCaches.MAP_ICON_RESOURCE_CACHE = path.resolve(options.resourceCaches?.mapIcons || process.env.MAP_ICON_RESOURCE_CACHE);
+        if (selection.folders.includes('maps') && (options.resourceCaches?.mapCrossScenes || process.env.MAP_CROSS_SCENE_RESOURCE_CACHE))
+            resourceCaches.MAP_CROSS_SCENE_RESOURCE_CACHE = resourceCachePath('mapCrossScenes', options.resourceCaches?.mapCrossScenes, root);
         if (selection.folders.includes('maps') && (options.resourceCaches?.mapBase || process.env.MAP_BASE_RESOURCE_CACHE))
             resourceCaches.MAP_BASE_RESOURCE_CACHE = path.resolve(options.resourceCaches?.mapBase || process.env.MAP_BASE_RESOURCE_CACHE);
         if (selection.folders.includes('maps') && (options.resourceCaches?.mapFog || process.env.MAP_FOG_RESOURCE_CACHE))

@@ -1,5 +1,5 @@
 /** Explicit resource plans only; no client discovery or extraction on import. */
-export type ResourceCacheName = 'miliastra' | 'profileFrames' | 'worldAreas' | 'mapAreaConfigs' | 'maps' | 'mapIcons' | 'mapBase' | 'mapFog' | 'mapEffects' | 'mapLimitOutlines' | 'levelTags';
+export type ResourceCacheName = 'miliastra' | 'profileFrames' | 'worldAreas' | 'mapAreaConfigs' | 'maps' | 'mapIcons' | 'mapBase' | 'mapFog' | 'mapEffects' | 'mapLimitOutlines' | 'levelTags' | 'mapCrossScenes';
 export type ResourceCache = Record<string, unknown>;
 export interface FileResult { file: string; [key: string]: unknown }
 export interface ToolOptions { studio: string; output: string; timeoutMs?: number; dotnet?: string; game?: string }
@@ -54,6 +54,10 @@ export namespace mapIcons {
     function buildCache(options: { selectionFile: string; mapFile: string; rawReportFile: string; imageReportFile: string; output: string }): ResourceCache;
     function readResourceCache(file: string): ResourceCache;
 }
+export namespace mapCrossScenes {
+    function prepare(options: MapIconsOptions): FileResult;
+    function readResourceCache(file: string): ResourceCache;
+}
 export namespace maps {
     function prepare(options: MapsOptions): FileResult;
     function buildCache(options: { reports: string[]; inventories: string[]; imageReports?: string[]; texturePayloadReports?: string[]; meshReports?: string[]; spriteReports?: string[]; rectangularImagesOnly?: boolean; output: string }): ResourceCache;
@@ -96,7 +100,7 @@ export namespace graeaeImages {
 }
 export namespace images { function run(cacheFile: string, destination: string, studio: string, options?: { dotnet?: string; game?: string; timeoutMs?: number }): unknown }
 export interface ResourceOptionsMap {
-    worldAreas: WorldAreasOptions; mapAreaConfigs: MapAreaConfigsOptions; mapIcons: MapIconsOptions;
+    worldAreas: WorldAreasOptions; mapAreaConfigs: MapAreaConfigsOptions; mapIcons: MapIconsOptions; mapCrossScenes: MapIconsOptions;
     maps: MapsOptions; mapAtlas: MapAtlasOptions & { sourceRoot?: string };
     mapEntries: MapEntriesOptions & { sourceRoot?: string }; mapBase: MapBaseOptions & { sourceRoot?: string };
     mapFog: MapFogOptions; mapEffects: MapEffectsOptions; mapLimitOutlines: MapLimitOutlineOptions; levelTags: { rawReportFile: string; output: string };

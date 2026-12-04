@@ -10,7 +10,7 @@ function checkSourceFields(source) {
     const world = source.excel('WorldAreaConfigData'), groups = source.excel('MapLayerGroupExcelConfigData');
     const floors = source.excel('MapLayerFloorExcelConfigData'), layers = source.excel('MapLayerExcelConfigData');
     const fields = { ...schema.worldAreaFields(world), ...schema.groupFields(groups), ...schema.floorFields(floors),
-        ...schema.layerFields(layers), ...schema.pointFields(source), ...schema.questFields(source),
+        ...schema.layerFields(layers), ...schema.pointFields(source), ...schema.cityStatueFields(source.excel('CityConfigData')), ...schema.questFields(source),
         ...schema.regionFields(source), ...schema.npcConditionFields(source) };
     const report = { fields, tables: { worldAreas: world.length, groups: groups.length, floors: floors.length, layers: layers.length },
         pointClasses: {}, unknownPointTypes: {}, shapeTypes: {}, bounds: {}, questSteps: 0, questExecutions: 0, npcConditions: {} };

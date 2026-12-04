@@ -43,7 +43,7 @@ function buildMaps(language, input) {
     const pointStructure = hasPoints ? schema.pointStructure(input) : {};
     const fields = { ...schema.worldAreaFields(raw('world_area')), ...schema.groupFields(raw('layer_group')),
         ...schema.floorFields(raw('floor')), ...schema.layerFields(raw('layer')),
-        ...(hasPoints ? schema.pointFields(input) : {}),
+        ...(hasPoints ? { ...schema.pointFields(input), ...schema.cityStatueFields(rows('CityConfigData')) } : {}),
         ...(questFiles.length ? schema.questStructure(input) : {}) };
     const create = (kind, id, file, sourceId = id) => {
         const item = { schema: 1, id: key(kind, id), kind, name: '', description: '', texts: [], relations: [], data: {},
@@ -300,7 +300,7 @@ function buildMaps(language, input) {
                     relation(item, 'dungeon', '', entry.dungeonEntryId, 'dungeons');
                 else item.diagnostics.push(`ambiguous_dungeon_query_id:${entry.dungeonEntryId}`);
             } else if (entries.length > 1) item.diagnostics.push(`ambiguous_dungeon_entry:${entries.length}`);
-            enrichPointDetails({ item, row, entry: entries.length === 1 ? entries[0] : undefined, worldAreas, rows, text, entryTypeField: fields.entryType });
+            enrichPointDetails({ item, row, entry: entries.length === 1 ? entries[0] : undefined, worldAreas, rows, text, fields });
             pointIcon(item, row);
             rawText(item, 'alias', row.alias);
             if (Object.hasOwn(row, 'type')) item.data.transport_type = row.type;
