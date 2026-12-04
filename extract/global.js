@@ -14,12 +14,15 @@ global.getTextMap = function(langcode) {
 		if (cached !== 'EN' && cached !== langcode) delete TextMap[cached];
 	}
 	const read = suffix => JSON.parse(fs.readFileSync(`${config.GenshinData_folder}/TextMap/${suffix}.json`, 'utf8'));
-	if (['TH', 'RU'].includes(langcode)) {
-		return TextMap[langcode] = Object.assign(read(`TextMap${langcode}_0`),
-			read(`TextMap${langcode}_1`), read(`TextMap_Medium${langcode}_0`), read(`TextMap_Medium${langcode}_1`));
-	} else {
-		return TextMap[langcode] = Object.assign(read(`TextMap${langcode}`), read(`TextMap_Medium${langcode}`));
-	}
+	const texts = ['TH', 'RU'].includes(langcode)
+		? Object.assign(read(`TextMap${langcode}_0`), read(`TextMap${langcode}_1`),
+			read(`TextMap_Medium${langcode}_0`), read(`TextMap_Medium${langcode}_1`))
+		: Object.assign(read(`TextMap${langcode}`), read(`TextMap_Medium${langcode}`));
+	// 归于晨与灯: CHS and ID mistype the newline present in EN and CHT.
+	const description = texts[428920430];
+	if (description && ['CHS', 'ID'].includes(langcode))
+		texts[428920430] = description.replace('/n', '\\n');
+	return TextMap[langcode] = texts;
 }
 
 global.getReadable = function(name, langcode) { 
