@@ -11,13 +11,13 @@
 ```js
 const source = require('@inteyvat-wiki/genshin-data-scripts');
 const snapshot = await source.prepare({
-    sourceRoot: 'D:/genshin data',
-    cacheRoot: 'D:/GenshinCache/map-data',
+    sourceRoot: '../game-data',
+    cacheRoot: './.cache/map-data',
     folders: ['maps', 'maplayers'],
     languages: ['CHS', 'EN'],
     resourceCaches: {
-        worldAreas: 'D:/work/world-areas/world-areas.json', // 必需：客户端地区范围
-        maps: 'D:/work/map-resources.json', // 可选：Unity 地图图像及布局
+        worldAreas: './.cache/example-resources/world-areas.json', // 必需：客户端地区范围
+        maps: './.cache/example-resources/map-resources.json', // 可选：Unity 地图图像及布局
     },
 });
 const floor = snapshot.getRecord('English', 'maps', 'floor-3270303');
@@ -156,7 +156,7 @@ NPC 实例条件保留原始二维分组，并上游规范化为 `{kind,type,par
 客户端有 71 行；仓库 JSON 只有前 31 行。前 31 行的成员、初始值、冷却值逐项一致，
 原生载荷 3375 字节完整消费。后 40 行不能从旧 JSON 缺失推断为服务端信息。
 编码常量按这一份载荷验证，尚未恢复可跨版本复用的客户端读取函数；不同载荷拒绝套用。
-7.2 另有独立解码规则，见 [客户端版本升级检查](./map-resources.md#客户端版本升级检查)。
+7.2 另有独立解码规则。当前客户端资源的发现、解码与换版验收由 wiki-data 负责，见[游戏换版维护手册](https://github.com/Inteyvat-Wiki/wiki-data/blob/HEAD/docs/version-upgrade.md)；本页的旧快照路径和命令是历史记录，不作为当前客户端组装入口。
 
 原生第 45 行字节范围 `[2344,2385)` 给出成员 `[108,109,110]`、初始值 `108`。
 `LevelTagMapAreaConfigData` 分别关联区域 `51/52/53`；三个原生控制器各只有一个索引 0 图像组。
@@ -225,8 +225,8 @@ NPC 条件为 1,062 条任务条件、123 条未核实命名空间的 ID 列表�
 
 ```powershell
 npm run test:maps
-node extract/maps/check-fields.js 'D:/genshin data'
-node extract/maps/check-fields.js 'D:/genshin data' --catalogue
+node extract/maps/check-fields.js ../game-data
+node extract/maps/check-fields.js ../game-data --catalogue
 ```
 
 地图测试 109 项通过，包括 22 个属性逐项缺失/多义拒绝、全体任意改名、同进程两套输入隔离、

@@ -33,7 +33,7 @@
 
 ## 外部 AnimeStudio
 
-- 本机工具位置：`C:/Apps/AnimeStudio`。资源辅助程序通过外部路径引用其 DLL，不因此把 DLL 当成项目原创代码。
+- AnimeStudio 由使用者另行安装并配置目录；其外部 DLL 不属于本项目原创代码。
 - 复制的是该安装目录根部现有 LICENSE，版权行原样保留：Radu 2016、Perfare 2016–2020、Razmoth 2022–2024、Escartem 2024–2026。
 - 原项目参考：[Escartem/AnimeStudio](https://github.com/Escartem/AnimeStudio)。当前复制品证明本机随附了这份声明，不证明安装包精确构建提交或每个 DLL 的许可证。
 - 尚未分发外部 DLL；未来若分发，需继续核对 MessagePack、ZstdSharp、其他本机库与实际部署文件的许可，不能只附根部 MIT。
