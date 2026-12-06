@@ -7,10 +7,10 @@ No Wiki modules, server mail history, game images or Lua are read or copied.
 
 Commands (exports and indexing are deliberately separate):
 
-Prepare the profile-frame resource cache first, following `resources/README.md`.
-The export resolves each exact UInt64 `iconPathHash` through that cache, retaining
-the original hash and adding a `resource_icon` asset name with block/PathID provenance.
-Stale inputs and missing keys fail explicitly; downstream consumers need no raw data.
+No native image cache, resource index or Studio installation is needed. Frames expose
+the exact decimal `iconPathHash` as an image of kind `icon`. Graeae IMAGE nodes expose
+their original full attachment name. Wiki-data queries the `misc` folder and resolves
+native image identities downstream; see `Inteyvat-Wiki-data/docs/images.md`.
 
 ```text
 npm run test:misc
@@ -21,15 +21,11 @@ Tests only extract into memory and read the configured source snapshot. They do
 not write exports, build TextMap history, or generate genshin-db indices.
 `node --test extract/misc/schema.test.js` runs the hermetic old/current/arbitrarily
 renamed schema, missing/ambiguous witness and graph cases without raw data or
-resource caches. Its image-plan CLI test writes only a disposable fixture directory.
+resource caches.
 The full
 `node --test extract/misc/*.test.js` additionally checks exact source-derived ID
 sets, text, relationships, graph edges and visibility in CHS/EN, not fixed 7.1
-row counts. A stale default profile-frame cache still fails: for isolated tests,
-prepare a new cache in a temporary directory using `resources/profile-frames.js`
-and set `PROFILE_FRAME_RESOURCE_CACHE` to it. Do not edit cache digests or bypass
-resource validation. The existing 7.1 index/map resolves all twelve current 7.2
-frame keys; this is not a claim that a 7.2 client resource map was inspected.
+row counts. These checks do not require a prepared frame cache.
 Exact uint64 parsing requires Node's JSON.parse reviver context (Node 22+);
 unsupported runtimes fail rather than stringify an already-rounded number.
 
@@ -77,7 +73,7 @@ lexemes and remain exact decimal strings, including image names.
 | achievement_group | AchievementGoalExcelConfigData | Source orderId order; default ID 0; reciprocal links to all retained member achievements |
 | namecard | MaterialExcelConfigData | MATERIAL_NAMECARD; text/acquisition from MaterialSourceDataExcelConfigData; ID is material ID |
 | profile_picture | ProfilePictureExcelConfigData | Test 99999 kept with original name and show=false; no renamed avatar fallback |
-| profile_frame | ProfileFrameExcelConfigData | Original name, unlock text, exact iconPathHash plus resolved resource_icon |
+| profile_frame | ProfileFrameExcelConfigData | Original name, unlock text, exact decimal iconPathHash only |
 | expedition | ExpeditionDataExcelConfigData | Text, picture, city name/relation only |
 | gallant_path | LocalLegendExcelConfigData | Only this catalogue, not all named enemies; all Monster→MonsterDescribe icons marked monster_icon |
 | loading_tip | LoadingTipsExcelConfigData | 1940–1948 deferred; 12 lore rows 1928–1939 retained and related to miliastra |
@@ -130,7 +126,9 @@ loading situations (two dungeon selectors), 28 Graeae topics, 421 messages,
 actual target-table joins, including new records; these historical counts are
 calibration evidence, not test expectations.
 
-### Witness-inference validation (2026-11-04)
+### Historical validation before image assembly moved to wiki-data (2026-11-04)
+
+The two dated sections below document earlier experiments, not current prerequisites or commands.
 
 - `node --test extract/misc/*.test.js`: 36/36 passed (19 live + 17 hermetic).
   Two independent per-table renamings of all private keys, plus the formerly
@@ -184,7 +182,7 @@ SHA-256 provenance for that verification run:
 | --- | --- |
 | Current ProfileFrameExcelConfigData.json | `0da543b47641d7088f205eec6c5ee579d1af9511753b179cf16897145477a582` |
 | .cache/miliastra-resource-index-7.1.bin | `a9b58bd78c2edd96083b640665b6eece390497016795028ca8323a81689b3144` |
-| C:/Apps/AnimeStudio/Maps/genshin_7.1.map | `6f3e6dbae79661eca0660b1092d89f68793d7969a85674762f7c0113d343f0e8` |
+| AnimeStudio 安装目录下的 `Maps/genshin_7.1.map` | `6f3e6dbae79661eca0660b1092d89f68793d7969a85674762f7c0113d343f0e8` |
 | .cache/miliastra-image-map-7.1.json | `b9605e2f903f7b8816b4e3fabd4629ffb0d145de4b9a0d4eab596f514a3f8b1e` |
 | New verification profile-frames.json | `d89122f9cb72ff0ba1db3a8e6634561af851ad0a93b2efe44c072cbf7919e85c` |
 | Unchanged .cache/profile-frame-resources.json | `6afbcbfcc2783555d1928ba6e85e3f47af5f9db2ac9b54ef687862c249e2aff8` |
@@ -304,14 +302,8 @@ Multiple options at the same local position are valid branches, not duplicate ID
 | Option ID / position / text | HANOBLDBAPA / BHLEPODADCG / KLDJCKFKAKI | MEEMNJEJMPJ / CPONCLDGFED / MDJJHKLDBJE |
 | Character name / icon | HALPCBNIPJP / IMPGHHNHBBD | AMPOJAAMOBL / AKMEGJBMBMP |
 
-To extract the named attachment variants, use the shared extractor/importer:
-`node resources/prepare-graeae-images.js SOURCE ASSET_MAP NEW_CACHE`, then
-`node resources/extract-miliastra-images.js NEW_CACHE NEW_OUTPUT`.
-The preparer calls the same pure `resolveGraeaeFields('Message', rows)` function
-as the collator; it must receive the complete message table with its witnesses.
-It never loads global, guesses IMAGE keys from their spelling or falls back to
-historical full-image/thumbnail aliases.
-The plan records exact Sprite identities and snapshot digests, requesting both
-same-name variants. Its explicit `image_selection: largest` policy lets the
-common Wiki-data importer select by pixel area, encoded size, then path; all
-candidates remain in the extraction directory and validation report.
+In wiki-data, prepare `graeaeImages` with the `misc` snapshot folder and an exported
+asset-map report. The preparer reads only IMAGE nodes' full attachment field, keeps
+every exact Sprite candidate, and lets the image importer choose the largest
+validated version. It never reruns table inference or treats a thumbnail as an attachment.
+See `Inteyvat-Wiki-data/docs/images.md` for the shared extraction step.

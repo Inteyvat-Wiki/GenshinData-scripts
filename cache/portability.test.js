@@ -25,14 +25,14 @@ test('public imports are read-only and never discover package-local config or re
         const original = fs.readFileSync;
         fs.readFileSync = function(file, ...args) {
             const value = String(file).replaceAll('\\\\', '/');
-            if (/\\/config\\.json$|\\/\\.cache\\//.test(value)) throw new Error('Implicit input read: ' + value);
+            if (/\\/config(?:\\.(?:example|local))?\\.json$|\\/\\.cache\\//.test(value)) throw new Error('Implicit input read: ' + value);
             return original.call(this, file, ...args);
         };
         for (const name of ['mkdirSync', 'writeFileSync', 'renameSync']) fs[name] = () => { throw new Error('Write on import'); };
         const api = require('@inteyvat-wiki/genshin-data-scripts');
-        const resources = require('@inteyvat-wiki/genshin-data-scripts/resources');
-        assert.equal(api.resources, resources);
-        assert(resources.supportedKinds.includes('profileFrames'));
+        assert.equal(api.resources, undefined);
+        assert.throws(() => require('@inteyvat-wiki/genshin-data-scripts/resources'), {code:'ERR_PACKAGE_PATH_NOT_EXPORTED'});
+        assert(!require('./package.json').dependencies['@inteyvat-wiki/resource-tools']);
         assert(!Object.keys(require.cache).some(file => file.includes('resource-tools')));`);
 });
 
@@ -43,45 +43,46 @@ test('no sourceRoot fails before creating cache; explicit env and legacy config 
             .then(() => { throw new Error('Expected missing source'); }, error => assert.match(error.message, /sourceRoot is required/));`);
     assert.equal(fs.existsSync(cache), false);
     const config = path.join(root, 'legacy.json');
-    fs.writeFileSync(config, JSON.stringify({ GenshinData_folder: root, textmap_history_refs: ['older', 'HEAD'], Lua_folder: path.join(root, 'old-lua') }));
+    fs.writeFileSync(config, JSON.stringify({ GenshinData_folder: root, textmap_history_refs: ['older', 'HEAD'] }));
     const check = `const paths = require('./runtime-paths'), config = require('./runtime-config');
-        console.log(JSON.stringify({ source: paths.sourceDirectory(), refs: config.textmap_history_refs, lua: paths.luaDirectory() }));`;
+        console.log(JSON.stringify({ source: paths.sourceDirectory(), refs: config.textmap_history_refs }));`;
     const legacy = JSON.parse(run(check, { GENSHIN_DATA_CONFIG: config }));
     assert.equal(legacy.source, root);
     assert.deepEqual(legacy.refs, ['older', 'HEAD']);
-    assert.equal(legacy.lua, path.join(root, 'old-lua'));
     const explicit = JSON.parse(run(check, { GENSHIN_DATA_CONFIG: config, GENSHIN_DATA_SOURCE: path.join(root, 'other') }));
     assert.equal(explicit.source, path.join(root, 'other'));
 });
 
-test('Lua and resource defaults follow external user cache roots', t => {
+test('the base cache root is independent of consumer resource settings', t => {
     const root = fixture(t);
-    const values = JSON.parse(run(`const api = require('./index'), paths = require('./runtime-paths');
-        console.log(JSON.stringify({ cache: api.cacheDirectory(), lua: paths.luaDirectory(),
-            resources: Object.fromEntries(Object.keys(paths.resourcePaths).map(key => [key, api.resources.cachePath(key)])) }));`, { GENSHIN_DATA_CACHE: root }));
-    assert.equal(values.cache, root);
-    assert.equal(values.lua, path.join(root, 'lua'));
-    assert.equal(values.resources.worldAreas, path.join(root, 'resources/world-areas.json'));
-    assert.equal(values.resources.profileFrames, path.join(root, 'resources/profile-frame-resources.json'));
-    assert.equal(fs.readdirSync(root).length, 0);
-    const defaults = JSON.parse(run(`const paths = require('./runtime-paths'); console.log(JSON.stringify({ cache: require('./index').cacheDirectory(), lua: paths.luaDirectory() }));`));
-    assert.equal(defaults.lua, path.join(defaults.cache, 'lua'));
-    assert(!defaults.cache.startsWith(project));
+    assert.equal(run(`console.log(require('./index').cacheDirectory())`, {GENSHIN_DATA_CACHE: root, GENSHIN_LUA_PATH: 'unused'}).trim(), root);
+    assert.deepEqual(fs.readdirSync(root), []);
 });
 
-test('missing Lua and mandatory resource caches identify the external path and corrective option', t => {
-    const root = fixture(t), source = path.join(root, 'source'), cache = path.join(root, 'cache');
-    fs.mkdirSync(path.join(source, 'ExcelBinOutput'), { recursive: true });
-    fs.writeFileSync(path.join(source, 'ExcelBinOutput/ProfileFrameExcelConfigData.json'), '[]');
-    const git = (...args) => child.execFileSync('git', ['-c', `safe.directory=${source.replaceAll('\\', '/')}`, '-c', 'commit.gpgsign=false', '-C', source, ...args], { encoding: 'utf8', windowsHide: true });
-    git('init', '-q'); git('add', '.'); git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', '1.0.0');
-    for (const [folder, option, suffix] of [['tasksubtitles', 'luaRoot', 'lua'], ['misc', 'resourceCaches.profileFrames', 'resources/profile-frame-resources.json'], ['maps', 'resourceCaches.worldAreas', 'resources/world-areas.json']]) {
-        run(`const assert = require('node:assert/strict');
-            require('./index').prepare({ sourceRoot: ${JSON.stringify(source)}, cacheRoot: ${JSON.stringify(cache)}, folders: [${JSON.stringify(folder)}], versions: false })
-                .then(() => { throw new Error('Expected missing input'); }, error => {
-                    assert(error.message.includes(${JSON.stringify(option)}), error.message);
-                    assert(error.message.includes(${JSON.stringify(path.join(cache, suffix))}), error.message);
-                });`);
-        assert.equal(fs.existsSync(path.join(cache, 'prepare.lock')), false);
-    }
+test('legacy example paths resolve from the explicit configuration file', t => {
+    const root = fixture(t);
+    const file = path.join(root, 'config.local.json');
+    fs.copyFileSync(path.join(project, 'config.example.json'), file);
+    const config = JSON.parse(run("console.log(JSON.stringify(require('./runtime-config')))", {GENSHIN_DATA_CONFIG: file}));
+    assert.equal(config.GenshinData_folder, path.resolve(root, '../game-data'));
+    assert.equal(config.genshin_export_folder, path.join(root, 'export'));
+    assert.equal(config.genshin_output_folder, path.join(root, 'legacy-data'));
+    assert.equal(config.vo_file, path.join(root, 'voice', 'db-vo.txt'));
+    assert.equal(config.AudioAssets_folder, path.resolve(root, '../game-assets/StreamingAssets/AudioAssets'));
+    assert.deepEqual(config.textmap_history_refs, ['HEAD']);
+    const overridden = JSON.parse(run("console.log(JSON.stringify(require('./runtime-config')))", {
+        GENSHIN_DATA_CONFIG: file,
+        GENSHIN_DATA_RUNTIME_CONFIG: JSON.stringify({GenshinData_folder: 'runtime-override'}),
+    }));
+    assert.equal(overridden.GenshinData_folder, 'runtime-override');
+});
+
+test('legacy voice list scans the explicitly selected source', t => {
+    const root = fixture(t);
+    const items = path.join(root, 'BinOutput', 'Voice', 'Items');
+    fs.mkdirSync(items, {recursive: true});
+    fs.writeFileSync(path.join(items, 'example.json'), '{"voice":{"SourceNames":[{"sourceFileName":"Example"}]}}');
+    child.execFileSync(process.execPath, [path.join(project, 'voice/getAllVO.js'), root], {cwd: root, env: env()});
+    assert.deepEqual(fs.readFileSync(path.join(root, 'vo.txt'), 'utf8').split('\n'),
+        ['English(US)\\Example', 'Japanese\\Example', 'Chinese\\Example', 'Korean\\Example']);
 });

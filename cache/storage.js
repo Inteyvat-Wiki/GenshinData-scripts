@@ -18,7 +18,18 @@ function safeKey(value) {
         throw new Error(`Invalid cache key: ${value}`);
     return value;
 }
-function readJSON(file) { return JSON.parse(fs.readFileSync(file, 'utf8')); }
+class InvalidCacheData extends Error {}
+function canRebuild(error) { return error instanceof InvalidCacheData || error?.code === 'ENOENT'; }
+function parseJSON(text, location) {
+    try { return JSON.parse(text); }
+    catch (cause) { throw new InvalidCacheData(`Invalid JSON: ${location}`, { cause }); }
+}
+function readJSON(file) { return parseJSON(fs.readFileSync(file, 'utf8'), file); }
+function readPointer(file) {
+    const id = readJSON(file)?.snapshotId;
+    if (typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id)) throw new InvalidCacheData(`Invalid snapshot ID in ${file}`);
+    return id;
+}
 function atomicJSON(file, value) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const temporary = `${file}.${crypto.randomUUID()}.tmp`;
@@ -27,14 +38,14 @@ function atomicJSON(file, value) {
     finally { if (fs.existsSync(temporary)) fs.unlinkSync(temporary); }
 }
 function objectPath(root, hash) {
-    if (!/^[a-f0-9]{64}$/.test(hash)) throw new Error('Invalid cache content hash');
+    if (!/^[a-f0-9]{64}$/.test(hash)) throw new InvalidCacheData('Invalid cache content hash');
     return path.join(root, 'objects', hash.slice(0, 2), `${hash}.json`);
 }
 function putJSON(root, value) {
     const bytes = JSON.stringify(value);
     const hash = digest(bytes), file = objectPath(root, hash);
     // Repair a damaged blob only with content whose digest matches its identity.
-    if (!fs.existsSync(file) || digest(fs.readFileSync(file)) !== hash) {
+    if (!fs.statSync(file, { throwIfNoEntry: false }) || digest(fs.readFileSync(file)) !== hash) {
         fs.mkdirSync(path.dirname(file), { recursive: true });
         const temporary = `${file}.${crypto.randomUUID()}.tmp`;
         fs.writeFileSync(temporary, bytes, { flag: 'wx' });
@@ -47,14 +58,22 @@ function snapshotCore(manifest) {
 }
 function openSnapshot({ cacheRoot, snapshotId } = {}) {
     const root = cacheDirectory(cacheRoot);
-    if (!snapshotId && !fs.existsSync(path.join(root, 'current.json')))
-        throw new Error(`No prepared snapshot in ${root}. Run prepare({ sourceRoot, cacheRoot, folders }) first, or pass the correct cacheRoot and snapshotId.`);
-    const id = snapshotId || readJSON(path.join(root, 'current.json')).snapshotId;
+    let id = snapshotId;
+    if (!id) {
+        try { id = readPointer(path.join(root, 'current.json')); }
+        catch (cause) {
+            if (cause.code !== 'ENOENT') throw cause;
+            throw new InvalidCacheData(`No prepared snapshot in ${root}. Run prepare({ sourceRoot, cacheRoot, folders }) first, or pass the correct cacheRoot and snapshotId.`, { cause });
+        }
+    }
     if (!/^[a-f0-9]{64}$/.test(id || '')) throw new Error('Invalid snapshot ID');
-    if (!fs.existsSync(path.join(root, 'snapshots', `${id}.json`)))
-        throw new Error(`Snapshot ${id} is missing from ${root}. Check cacheRoot/snapshotId or prepare the snapshot again.`);
-    const manifest = readJSON(path.join(root, 'snapshots', `${id}.json`));
-    if (manifest.schema !== SCHEMA || digest(JSON.stringify(snapshotCore(manifest))) !== id) throw new Error('Invalid snapshot manifest');
+    let manifest;
+    try { manifest = readJSON(path.join(root, 'snapshots', `${id}.json`)); }
+    catch (cause) {
+        if (cause.code !== 'ENOENT') throw cause;
+        throw new InvalidCacheData(`Snapshot ${id} is missing from ${root}. Check cacheRoot/snapshotId or prepare the snapshot again.`, { cause });
+    }
+    if (manifest?.schema !== SCHEMA || digest(JSON.stringify(snapshotCore(manifest))) !== id) throw new InvalidCacheData(`Invalid snapshot manifest: ${id}`);
     const identityMaps = new Map();
     const auxiliaryCache = new Map();
     const keyCache = new Map();
@@ -64,8 +83,8 @@ function openSnapshot({ cacheRoot, snapshotId } = {}) {
         const entry = manifest.files[key];
         if (!entry) return undefined;
         const bytes = fs.readFileSync(objectPath(root, entry.hash));
-        if (digest(bytes) !== entry.hash) throw new Error(`Corrupt snapshot record: ${key}`);
-        return JSON.parse(bytes);
+        if (digest(bytes) !== entry.hash) throw new InvalidCacheData(`Corrupt snapshot record: ${key}`);
+        return parseJSON(bytes, key);
     };
     const keys = (language, folder) => {
         safeKey(folder); safeKey(language);
@@ -161,7 +180,10 @@ function publish(root, files, plan, previous) {
     const manifest = { ...core, snapshotId, parent: previous?.snapshotId || null, changes };
     const file = path.join(root, 'snapshots', `${snapshotId}.json`);
     let valid = false;
-    try { valid = digest(JSON.stringify(snapshotCore(readJSON(file)))) === snapshotId; } catch {}
+    try {
+        const saved = readJSON(file);
+        valid = saved?.schema === SCHEMA && digest(JSON.stringify(snapshotCore(saved))) === snapshotId;
+    } catch (error) { if (!canRebuild(error)) throw error; }
     if (!valid) atomicJSON(file, manifest);
     const snapshot = openSnapshot({ cacheRoot: root, snapshotId });
     snapshot.verify();
@@ -189,4 +211,4 @@ function captureDirectory(root, directory, plan, previous, { onRecord, augment }
     augment?.(files);
     return publish(root, files, plan, previous);
 }
-module.exports = { SCHEMA, digest, cacheDirectory, safeKey, readJSON, atomicJSON, putJSON, openSnapshot, publish, captureDirectory };
+module.exports = { SCHEMA, digest, cacheDirectory, safeKey, readJSON, readPointer, InvalidCacheData, canRebuild, atomicJSON, putJSON, openSnapshot, publish, captureDirectory };

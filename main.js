@@ -20,11 +20,7 @@ function exportGenshinData() {
 	exportData('tcg', require('./extract/extractTcg'), false, false, ['CHS', 'EN']);
 	exportData('miliastra', require('./extract/extractMiliastra'), false, false, ['CHS', 'EN']);
 	exportData('misc', require('./extract/extractMisc'), false, false, ['CHS', 'EN']);
-	const path = require('node:path');
-	const luaInput = require('./runtime-paths').luaDirectory(undefined, config.cacheRoot, config);
-	if (require('node:fs').existsSync(luaInput)) {
-		exportData('tasksubtitles', require('./extract/extractTaskSubtitles'), false, false, ['CHS', 'EN']);
-	} else console.warn('tasksubtitles not refreshed: configure Lua_folder or GENSHIN_LUA_PATH; existing output retained');
+	exportData('tasksubtitles', require('./extract/extractTaskSubtitles'), false, false, ['CHS', 'EN']);
 	require('./extract/extractInteraction.js')();
 	exportData('weapons', require('./extract/extractWeapon.js'));
 	exportCurve('weapons', 'WeaponCurveExcelConfigData')

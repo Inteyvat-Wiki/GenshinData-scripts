@@ -236,18 +236,11 @@ for (const lang of ['zh_hans', 'en']) {
         }
     }
     has_image('costume-552005', 'UI_Beyd_Avatar_Boy_Headwear_S0194'); // material ID is 280093
-    // This trial outfit's icon is S0058, not a filename inferred from suit S0014.
-    has_image('costume-1501401', 'UI_Beyd_Avatar_Girl_Top_S0058');
     const primary_resources = counts.costume + counts.suit + counts.catalog;
     assert.equal([...files.values()].filter(item => item.images.some(image => image.kind === 'icon' && /^\d+$/.test(image.name))).length, primary_resources);
-    assert.equal([...files.values()].filter(item => item.source.references?.some(ref => ref.startsWith('resource64:'))).length,
-        primary_resources, 'all primary resource references have verified native provenance');
-    for (const item of files.values()) for (const image of item.images.filter(image => image.kind === 'hash_icon')) {
-        const hash = item.images.find(image => image.kind === 'icon' && /^\d+$/.test(image.name)).name;
-        const evidence = [...files.values()].filter(other => other.images.some(ref => ref.kind === 'icon' && ref.name === hash));
-        const names = new Set(evidence.flatMap(other => other.images.filter(ref => ref.kind === 'material_icon').map(ref => ref.name)));
-        assert.equal(names.size, 1, 'hash bridge must have one unambiguous original material icon');
-        assert(names.has(image.name));
+    for (const item of files.values()) {
+        assert(!item.source.references?.some(ref => ref.startsWith('resource64:')));
+        assert(!item.images.some(image => ['hash_icon', 'costume_icon', 'resource_icon'].includes(image.kind)));
     }
     assert.ok(!files.has('costume-280093'));
     assert.ok(files.get('suit-265348').description.includes('503'), 'numeric story prose retained');

@@ -1,6 +1,5 @@
 // Source extraction belongs here; wiki-data consumes the exported genshin-db records.
 const { archive_image, source_excel, source_text, make_archive_item, archive_export } = require('./archiveSource');
-const { resourceIcon } = require('../../resources/miliastra');
 const { resolveMiliastraFields } = require('./fields');
 const { sourceOrder, withSortOrder } = require('../source-order');
 const tables = {
@@ -155,14 +154,10 @@ function get_miliastra_export(lang) {
                 throw new Error(`Invalid Miliastra hall image field: ${id}.${key}`);
             }
         }
-        const file = create('hall', id, row, fields.hall_name, fields.hall_description, [
+        create('hall', id, row, fields.hall_name, fields.hall_description, [
             { reference: row[fields.hall_image], kind: 'theme' },
             { reference: row[fields.hall_preview], kind: 'preview' },
         ]);
-        const theme = row[fields.hall_image], preview = row[fields.hall_preview];
-        if (theme?.startsWith('UI_Beyd_HallThemeImg_') && preview === theme.replace('UI_Beyd_HallThemeImg_', 'UI_Beyd_HallThemePic_')) {
-            file.data.images.find(image => image.kind === 'preview').replaces = theme;
-        }
     }
     const titles = {
         category: ['分类', 'Category'], body_type: ['适用体型', 'Body type'],
@@ -364,45 +359,6 @@ function get_miliastra_export(lang) {
             if (file && typeof material.icon === 'string')
                 add_image(file, material.icon, 'material_icon');
         }
-    }
-    // Catalogs share their resource with the target costume; retain actual target
-    // icon names too, so an extracted PNG can be used without fabricating a URL.
-    for (const [id, row] of catalogs) {
-        const catalog = by_id.get(`catalog-${id}`);
-        for (const target of row[fields.catalog_targets]) {
-            const costume = by_id.get(`costume-${target}`) || by_id.get(`suit-${target}`);
-            for (const image of costume?.data.images || []) {
-                if (image.kind === 'material_icon')
-                    add_image(catalog, image.name, 'costume_icon');
-            }
-        }
-    }
-    // An identical primary resource hash is stronger evidence than a translated
-    // name or variant FK. Only bridge hashes with one unambiguous material name.
-    const icon_names = new Map();
-    for (const file of files) {
-        const hash = file.data.images.find(image => image.kind === 'icon' && /^\d+$/.test(image.name))?.name;
-        if (!hash) continue;
-        for (const image of file.data.images.filter(image => image.kind === 'material_icon')) {
-            if (!icon_names.has(hash)) icon_names.set(hash, new Set());
-            icon_names.get(hash).add(image.name);
-        }
-    }
-    for (const file of files) {
-        const hash = file.data.images.find(image => image.kind === 'icon' && /^\d+$/.test(image.name))?.name;
-        const names = icon_names.get(hash);
-        if (names?.size === 1 && !file.data.images.some(image => image.kind === 'material_icon'))
-            add_image(file, [...names][0], 'hash_icon');
-    }
-    // Full UInt64 -> native subasset -> exact block/offset -> main Sprite.
-    // Retain the numeric reference for auditing; never infer names from outfit IDs.
-    for (const file of files) {
-        const hash = file.data.images.find(image => image.kind === 'icon' && /^\d+$/.test(image.name))?.name;
-        if (!hash) continue;
-        const resolved = resourceIcon(hash);
-        add_image(file, resolved.image.Name, 'resource_icon');
-        file.data.source.references = [...(file.data.source.references || []),
-            `resource64:${hash};subasset:${resolved.subAssetId};block:${resolved.pack.block};offset:${resolved.pack.offset};pathid:${resolved.image.PathID}`];
     }
     return archive_export(files);
 }

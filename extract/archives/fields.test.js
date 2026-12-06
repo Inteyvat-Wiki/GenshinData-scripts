@@ -10,7 +10,6 @@ test('furniture classification order follows its known values after a key rename
         assert.throws(() => resolveFurnitureTypeOrderField(rows.map(row => ({...row, decoy: row[key]}))), /ambiguous/);
     }
 });
-const { selectPortraits } = require('../../resources/prepare-tcg-portraits');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
@@ -108,26 +107,13 @@ const portraits = field => [
     { id: 10000002, iconName: 'UI_AvatarIcon_Ayaka', [field]: 'UI_AvatarIcon_Ayaka_Circle' },
     { id: 10000003, iconName: 'UI_AvatarIcon_Qin', [field]: 'UI_AvatarIcon_Qin_Circle' },
 ];
-test('TCG extraction and resource preparation share the inferred circular portrait', () => {
-    for (const field of ['renamedCircle', 'unrelated_123']) {
-        const rows = portraits(field);
-        const entries = rows.flatMap(row => [
-            { Type: 'Sprite', Name: row.iconName, Source: 'block', PathID: '1' },
-            { Type: 'Sprite', Name: row[field], Source: 'block', PathID: String(row.id) },
-        ]);
-        const result = selectPortraits(rows, [{ oppoAvatarPicId: 10000003 }], entries);
-        assert.equal(resolveTcgPortraitField(rows), field);
-        assert.equal(result.portraits, 1);
-        assert.deepEqual(Object.values(result.resources).map(({ image }) => image.Name), ['UI_AvatarIcon_Qin_Circle']);
-    }
-});
 test('TCG missing/ambiguous witnesses reject before filtering, empty tables are allowed', () => {
     const missing = portraits('unknown');
     delete missing[0].unknown;
     const ambiguous = portraits('unknown').map(row => ({ ...row, duplicate: row.unknown }));
     for (const rows of [missing, ambiguous, portraits('unknown').slice(1), [...portraits('unknown'), portraits('unknown')[0]]])
-        assert.throws(() => selectPortraits(rows, [], []), /Cannot resolve/);
-    assert.deepEqual(selectPortraits([], [], []), { portraits: 0, resources: {} });
+        assert.throws(() => resolveTcgPortraitField(rows), /Cannot resolve/);
+    assert.equal(resolveTcgPortraitField([]), undefined);
     assert.equal(resolveCostumeIconField([]), undefined);
     assert.deepEqual(resolve({}), { quality: {}, body_types: {}, colors: {} });
 });
@@ -169,9 +155,6 @@ function extractor(name, tables, bins = {}) {
     };
     const context = { module: { exports: {} }, require(dependency) {
         if (dependency === './archiveSource') return archive;
-        if (dependency === '../../resources/miliastra') return { resourceIcon: hash => ({
-            image: { Name: `UI_Fixture_${hash}`, PathID: '1' }, subAssetId: 1, pack: { block: 1, offset: 0 },
-        }) };
         return require(dependency);
     } };
     vm.runInNewContext(fs.readFileSync(require.resolve(`./${name}`), 'utf8'), context);
@@ -235,7 +218,7 @@ test('TCG extraction consumes renamed portrait field, sharing resource-selection
             GCGTalkDetailIconExcelConfigData: portraits(field),
             GCGGameRewardExcelConfigData: [{ levelId: 1, oppoAvatarPicId: 10000002, levelNameTextMapHash: 5, levelDecTextMapHash: 6 }],
         });
-        assert.equal(result.files[0].data.images.find(image => image.kind === 'opponent').name, 'UI_AvatarIcon_Ayaka_Circle');
+        assert.equal(result.files[0].data.opponentPortrait.talkIcon.circle, 'UI_AvatarIcon_Ayaka_Circle');
     }
 });
 test('Serenitea extraction consumes renamed layouts, retaining component quantities and positions', () => {

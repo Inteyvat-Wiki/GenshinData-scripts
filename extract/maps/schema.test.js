@@ -2,8 +2,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const schema = require('./schema');
 const { buildMaps } = require('./catalogue');
-const { buildNativeAtlas } = require('./atlas');
-const { resourceRecords } = require('./resources');
 const { FIELDS, tables, bins, fixture } = require('./fixtures/field-inference');
 
 function input() { return { ...fixture(tables, bins), extended: true }; }
@@ -126,23 +124,4 @@ const negativeNested = {
 for (const [label, mutate] of Object.entries(negativeNested)) test(`nested negative probe: ${label}`, () => {
     const source = input(); mutate(source);
     assert.throws(() => buildMaps('EN', source), /Cannot resolve|ambiguous map point class/);
-});
-
-test('native atlas and label resource joins use inferred current-table keys', () => {
-    const source = input(); renamed(source, 'resource-input');
-    const reference = (field, target) => ({ field, target, status: 'resolved' });
-    const cache = { diagnostics: [], objects: [
-        { id: 'root', name: 'LayeredMap_31101', entry: { PathID: '1' }, references: [] },
-        { id: 'tr', entry: { PathID: '2' }, decoded: { parent: { PathID: '0' } }, references: [reference('gameObject', 'root')] },
-        { id: 'member', name: '3110103', entry: { PathID: '3' }, references: [] },
-        { id: 'controller', entry: { PathID: '4' }, decoded: { className: 'MonoMultilayerMapLayer', decodeStatus: 'decoded', layerObjects: [{}] }, references: [reference('layerObjects[0]', 'member')] },
-    ], images: [{ id: 'image', imageObject: 'member', gameObject: 'member', rectTransform: 'tr', entry: { PathID: '5' } }],
-    labels: [{ id: 'label', textKey: 'LABEL', layerGroupId: 31101, entry: { PathID: '6' } }] };
-    source.tables.WorldAreaConfigData.push({ id: 21000, areaType: 'LEVEL_1', areaID1: 11, sceneID: 3 });
-    const atlas = buildNativeAtlas(cache, { groups: source.excel('MapLayerGroupExcelConfigData'), layers: source.excel('MapLayerExcelConfigData'),
-        worldAreas: source.excel('WorldAreaConfigData'), mapAreas: [], mapConfigs: {} });
-    assert.equal(atlas.images[0].floorId, 3110102); assert.equal(atlas.images[0].sceneId, 3);
-    const records = resourceRecords(cache, 'test', { source, language: 'EN' });
-    assert.equal(records['map-place-label'].data.scene_id, 3);
-    assert.equal(records['resource-atlas-image'].data.floor_id, 3110102);
 });

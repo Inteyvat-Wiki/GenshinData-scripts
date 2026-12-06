@@ -1,8 +1,9 @@
 const fs = require('fs');
 const path = require('path');
+const { sourceDirectory } = require('../runtime-paths');
 
 const NAMES = [];
-const BASE = 'D:/Workspace/Node/GenshinData/BinOutput/Voice/Items';
+const BASE = path.join(sourceDirectory(process.argv[2]), 'BinOutput', 'Voice', 'Items');
 const LANGUAGES = ['English(US)', 'Japanese', 'Chinese', 'Korean'];
 
 console.log('working...');

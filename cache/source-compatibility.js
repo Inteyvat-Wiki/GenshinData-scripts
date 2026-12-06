@@ -27,7 +27,7 @@ function createGitSource(root, ref, git = runGit) {
         if (!cache.has(file)) {
             let json;
             try { json = git(sourceRoot, ['show', `${commit}:${file}`]); }
-            catch { throw new Error(`Cannot read committed source file: ${file}`); }
+            catch (cause) { throw new Error(`Cannot read committed source file: ${file}`, { cause }); }
             cache.set(file, parseSource(json));
         }
         return cache.get(file);

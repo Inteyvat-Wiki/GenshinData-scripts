@@ -7,12 +7,11 @@
   "types": "index.d.ts",
   "exports": {
     ".": { "types": "./index.d.ts", "default": "./index.js" },
-    "./resources": { "types": "./resources/index.d.ts", "default": "./resources/index.js" },
     "./cache/storage": "./cache/storage.js",
     "./package.json": "./package.json"
   },
   "engines": { "node": ">=22.13" },
-  "files": ["index.js", "index.d.ts", "runtime-config.js", "runtime-paths.js", "main.js", "archives.js", "misc.js", "subtitles.js", "cache/", "extract/", "versions/", "resources/*.js", "resources/*.d.ts", "resources/README.md", "resources/region-intro-images/", "!resources/*.test.js", "scripts/publish/disabled.cjs", "LICENSE", "LICENSES/", "NOTICES.md", "docs/", "README.md"],
+  "files": ["index.js", "index.d.ts", "runtime-config.js", "runtime-paths.js", "config.example.json", "main.js", "archives.js", "misc.js", "subtitles.js", "cache/", "extract/", "versions/", "scripts/publish/disabled.cjs", "LICENSE", "LICENSES/", "NOTICES.md", "docs/", "README.md"],
   "scripts": {
     "prepublishOnly": "node scripts/publish/disabled.cjs",
     "test:unit": "node scripts/test-unit.cjs",
@@ -25,10 +24,10 @@
     "export:misc": "node misc.js",
     "test:misc": "node --test extract/misc/*.test.js",
     "test:cosmetics": "node --test extract/cosmetics.test.js cache/cosmetics.test.js",
-    "test:maps": "node --test extract/maps/*.test.js resources/maps.test.js resources/map-icons.test.js resources/world-areas.test.js",
+    "test:maps": "node --test extract/maps/*.test.js",
     "export:archives": "node archives.js",
     "export:subtitles": "node subtitles.js",
-    "test:subtitles": "node extract/subtitles/check_narration.js && node extract/subtitles/check_bubbles.js",
+    "test:subtitles": "node --test extract/subtitles/*.test.js",
     "test:archives": "node --test extract/archives/*.test.js && node extract/archives/check_serenitea.js && node extract/archives/check_tcg.js && node extract/archives/check_miliastra.js && node extract/archives/check_dialogues.js",
     "test:versions": "node --test versions/*.test.js",
     "buildstats": "node stats/copyStatsData.js && npx webpack --config stats/webpack.all.config.js && npx webpack --config stats/webpack.characters.config.js && npx webpack --config stats/webpack.weapons.config.js",
@@ -41,7 +40,6 @@
   "author": "Inteyvat-Wiki",
   "license": "SEE LICENSE IN LICENSE",
   "dependencies": {
-    "@inteyvat-wiki/resource-tools": "0.1.0",
     "fuzzysort": "^2.0.1"
   },
   "devDependencies": {

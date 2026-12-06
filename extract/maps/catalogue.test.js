@@ -9,16 +9,6 @@ function step(id, actions, phase = FIELDS.finish) {
     return { [FIELDS.questId]: id, [phase]: actions.map(([type, ...param]) => ({ type: `QUEST_EXEC_${type}`, param })) };
 }
 
-test('MapArea configuration uses the outer lookup key and preserves absent state', () => {
-    const records = buildMaps('EN', fixture({ MapAreaConfigData: [{ id: 18, sceneID: 6, areaID1: [] }, { id: 20, sceneID: 6, areaID1: [] }] },
-        { 'Map/MapArea/ConfigMapArea': { 18: { id: 1, prefabPath: 'first' }, 20: { id: 1, prefabPath: 'second' } } }));
-    assert.equal(records['map-area-18'].data.config.prefab, 'first');
-    assert.equal(records['map-area-20'].data.config.prefab, 'second');
-    assert.equal(records['map-area-18'].data.config.id, 1);
-    assert.equal(Object.hasOwn(records['map-area-18'].data, 'state'), false);
-    assert.ok(records['map-area-18'].diagnostics.includes('config_inner_id_differs_from_lookup_key'));
-});
-
 test('points join Layer then Floor, and scene/subarea composite then WorldArea ID', () => {
     const records = buildMaps('EN', fixture({
         WorldAreaConfigData: [{ id: 1107, sceneID: 3, areaType: 'LEVEL_2', areaID1: 1, areaID2: 107 }],
@@ -275,23 +265,16 @@ test('schema drift in layer links fails rather than exporting unrelated floor as
     assert.throws(() => buildMaps('JP', fixture()), /Unsupported map language/);
 });
 
-test('client WorldArea parts replace the geometry source and retain empty named areas', () => {
-    const input = fixture({ WorldAreaConfigData: [
-        { id: 770000, sceneID: 102, areaType: 'LEVEL_1', areaID1: 900 },
-        { id: 770002, sceneID: 102, areaType: 'LEVEL_2', areaID1: 900, areaID2: 90002 },
-        { id: 770099, sceneID: 102, areaType: 'LEVEL_2', areaID1: 900, areaID2: 99999 },
-    ] });
-    const real = require('./fixtures/world-area-client.json').find(f => f.scene === 102).expected;
-    const group = real.level1Areas[0];
-    const source = { kind: 'client-world-area', resource_key: '380174828993227051', block: '24230448.blk', offset: 0, path_id: '59164', sha256: 'a'.repeat(64), decoder: 'gi-world-area-cn-7.1-v1' };
-    input.worldAreas = () => [{ scene_id: 102, file: 'Data/_BinOutput/Scene/WorldArea/scene102_worldArea.MiHoYoBinData', source,
-        data: { level1Areas: [{ level1Area: group.level1Area, level2Areas: group.level2Areas.filter(a => a.id2 === 90002) }] } }];
-    const files = input.files, bin = input.bin;
-    input.files = dir => { assert.notEqual(dir, 'Scene/WorldArea'); return files(dir); };
-    input.bin = file => { assert(!file.startsWith('Scene/WorldArea')); return bin(file); };
+test('basic maps never request client geometry or MapArea configs', () => {
+    const input = fixture({ WorldAreaConfigData: [{ id: 1, areaType: 'LEVEL_1', areaID1: 1, sceneID: 3 }],
+        MapAreaConfigData: [{ id: 18, sceneID: 6 }], ManualTextMapConfigData: [
+            { textMapId: 'UI_MAP_AREA1', textMapContentTextMapHash: 123 }, { textMapId: 'UI_STC_MAPPENUMBRA_003', textMapContentTextMapHash: 456 },
+            { textMapId: 'unrelated', textMapContentTextMapHash: 999 }] }, {}, {123: 'Place', 456: 'Pavilion of Hermits'});
+    input.worldAreas = () => assert.fail('client cache opened');
+    const bin = input.bin; input.bin = file => { assert.notEqual(file, 'Map/MapArea/ConfigMapArea'); return bin(file); };
     const records = buildMaps('EN', input);
-    assert.equal(records['world-area-770002'].data.polygons.length, 2);
-    assert.deepEqual(records['world-area-770002'].data.polygons[0].source, source);
-    assert.equal(records['world-area-770099'].data.polygons, undefined);
-    assert(records['world-area-770099'].relations.some(r => r.role === 'parent_area' && r.id === 'world-area-770000'));
+    assert.equal(records['world-area-1'].data.polygons, undefined);
+    assert.equal(records['map-area-18'].data.config, undefined);
+    assert.deepEqual(records['map-settings-label-text'].data.entries, { UI_MAP_AREA1: {hash: '123', text: 'Place'},
+        UI_STC_MAPPENUMBRA_003: {hash: '456', text: 'Pavilion of Hermits'} });
 });

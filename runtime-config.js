@@ -6,7 +6,14 @@ const path = require('node:path');
 const file = process.env.GENSHIN_DATA_CONFIG;
 function readConfig() {
     if (!file) return {};
-    try { return JSON.parse(fs.readFileSync(path.resolve(file), 'utf8')); }
+    const location = path.resolve(file);
+    try {
+        const config = JSON.parse(fs.readFileSync(location, 'utf8'));
+        for (const key of ['GenshinData_folder', 'genshin_export_folder', 'genshin_output_folder', 'vo_file', 'AudioAssets_folder']) {
+            if (typeof config[key] === 'string' && config[key].trim()) config[key] = path.resolve(path.dirname(location), config[key]);
+        }
+        return config;
+    }
     catch (error) { throw new Error(`Cannot read GENSHIN_DATA_CONFIG at ${file}: ${error.message}`, { cause: error }); }
 }
 module.exports = {

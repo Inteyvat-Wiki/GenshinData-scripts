@@ -197,10 +197,6 @@ function buildMisc(language, input = source) {
         const item = create('profile_frame', row, row.nameTextMapHash, row.unlockDescTextMapHash);
         Object.assign(item, withSortOrder(row.priority));
         image(item, row.iconPathHash, 'icon');
-        const hash = String(row.iconPathHash);
-        const resolved = require('../resources/profile-frames').resourceIcon(hash);
-        image(item, resolved.image.Name, 'resource_icon');
-        reference(item, `resource64:${hash};subasset:${resolved.subAssetId};block:${resolved.pack.block};offset:${resolved.pack.offset};pathid:${resolved.image.PathID}`);
     }
     const cities = index('CityConfigData', 'cityId');
     for (const row of rows(tables.expedition)) {

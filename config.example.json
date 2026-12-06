@@ -1,0 +1,18 @@
+{
+	"GenshinData_folder": "../game-data",
+	"textmap_history_refs": ["HEAD"],
+
+	"genshin_export_folder": "./export",
+	"genshin_output_folder": "./legacy-data",
+
+
+	"list_audio_languages": ["English(US)", "Japanese", "Chinese", "Korean"],
+	"list_output_format": ["TODO"],
+
+	"vo_file": "./voice/db-vo.txt",
+	"AudioAssets_folder": "../game-assets/StreamingAssets/AudioAssets",
+	"read_audio_languages": ["Chinese"],
+	"output_folder": "TODO",
+	"output_format": "TODO"
+
+}

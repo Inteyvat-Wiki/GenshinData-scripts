@@ -106,7 +106,7 @@ function raw_dialogs(talk_ids) {
         for (const row of excel('GCGGameReward')) {
             const stage = files.get(`stage-${row.levelId}`);
             const portrait = excel('GCGTalkDetailIcon').find(icon => icon.id === row.oppoAvatarPicId);
-            if (portrait?.[portrait_field]) assert(stage.images.some(image => image.kind === 'opponent' && image.name === portrait[portrait_field]));
+            if (portrait) assert.equal(stage.opponentPortrait.talkIcon.circle, portrait[portrait_field]);
             assert.equal(stage.name, source_text(lang, row.levelNameTextMapHash));
             assert.equal(stage.description, source_text(lang, row.levelDecTextMapHash));
             (0, assert)(!('ruleDec' in stage));
@@ -161,13 +161,7 @@ function raw_dialogs(talk_ids) {
                 (0, assert)(image.name);
                 assert(!('url' in image), 'source extraction must not attach Wiki image URLs');
             }
-            if (data.type === 'player') {
-                const candidates = new Set(result.files.filter(file => file.data.type === 'stage'
-                    && file.data.relations.some(relation => relation.category === 'tcg' && relation.id === id && relation.role === 'player'))
-                    .flatMap(file => file.data.images.filter(image => image.kind === 'opponent').map(image => image.name)));
-                assert(data.images.every(image => image.kind === 'player'), 'no invite/week image references on players');
-                assert.deepEqual(data.images.map(image => image.name), candidates.size === 1 ? [...candidates] : []);
-            }
+            if (data.type === 'player') assert.deepEqual(data.images, [], 'stage portraits are assembled downstream');
             for (const message of data.diagnostics || []) {
                 const kind = message.split(':')[0];
                 diagnostics[kind] = (diagnostics[kind] || 0) + 1;

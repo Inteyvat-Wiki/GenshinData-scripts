@@ -3,13 +3,8 @@ const path = require('node:path');
 const { parseSource } = require('../source-json');
 
 // Reading is separate from semantic parsing so fixtures never load the real game.
-function createSource(root, text, options = {}) {
+function createSource(root, text) {
     const cache = new Map();
-    let worldAreas, mapAreaConfigs, mapBase;
-    function areaConfigs() {
-        if (options.mapAreaConfigs) return options.mapAreaConfigs();
-        return mapAreaConfigs ||= require('../../resources/map-area-configs').readResourceCache(require('../../runtime-paths').resourceCachePath('mapAreaConfigs'));
-    }
     function read(file) {
         if (!cache.has(file)) cache.set(file, parseSource(fs.readFileSync(path.join(root, file), 'utf8')));
         return cache.get(file);
@@ -28,31 +23,13 @@ function createSource(root, text, options = {}) {
         },
         bin: file => {
             if (/^Scene\/WorldArea(?:\/|$)/i.test(file)) throw new Error('WorldArea geometry must come from client resources');
-            if (file === 'Map/MapArea/ConfigMapArea') return areaConfigs().configs;
+            if (file === 'Map/MapArea/ConfigMapArea') throw new Error('MapArea configuration must come from client resources');
             return read(`BinOutput/${file}.json`);
-        },
-        mapAreaConfigs: areaConfigs,
-        mapBase: () => {
-            if (options.mapBase) return options.mapBase();
-            if (!process.env.MAP_BASE_RESOURCE_CACHE) return undefined;
-            return mapBase ||= require('../../resources/map-base').readResourceCache(process.env.MAP_BASE_RESOURCE_CACHE);
         },
         files: directory => {
             if (/^Scene\/WorldArea(?:\/|$)/i.test(directory)) throw new Error('WorldArea geometry must come from client resources');
             return fs.readdirSync(path.join(root, 'BinOutput', directory), { withFileTypes: true })
                 .filter(entry => entry.isFile() && entry.name.endsWith('.json')).map(entry => `${directory}/${entry.name.slice(0, -5)}`).sort();
-        },
-        worldAreas: () => {
-            // Icon-only discovery explicitly omits geometry; normal map extraction
-            // always requires the verified client cache and never reads legacy JSON.
-            if (options.worldAreas) return options.worldAreas();
-            if (!worldAreas) {
-                const file = require('../../runtime-paths').resourceCachePath('worldAreas');
-                worldAreas = require('../../resources/world-areas').readResourceCache(file).scenes;
-                const required = [...new Set(read('ExcelBinOutput/WorldAreaConfigData.json').map(row => row.sceneID))].sort((a, b) => a - b);
-                require('node:assert/strict').deepEqual(worldAreas.map(scene => scene.scene_id).sort((a, b) => a - b), required, 'WorldArea client scene coverage mismatch');
-            }
-            return worldAreas;
         },
         walkFiles,
         matchingFiles: (directory, needles) => walkFiles(directory).filter(file => {

@@ -4,7 +4,6 @@ const build = require('../extractMisc');
 const { parseSource } = require('./source');
 const { resolveMaterialSourceFields, resolveProfilePictureFields, resolveLocalLegendFields, resolveLoadingSituationFields } = require('./schema');
 const { resolveGraeaeFields } = require('./graeae-schema');
-const { attachmentNames, prepareGraeaeImages } = require('../../resources/prepare-graeae-images');
 
 // Entirely in memory: no live source, resource cache, Git, SQLite or exporter.
 const fixture = (tables, texts = {}) => ({ excel: table => tables[table] || [], text: (_, hash) => texts[hash] || '' });
@@ -283,58 +282,10 @@ test('Graeae arbitrary table-local renaming preserves the graph and never caches
 test('shared inference imports do not load global or source', () => {
     const { execFileSync } = require('node:child_process');
     const output = execFileSync(process.execPath, ['-e', `
-        require('./extract/misc/schema'); require('./extract/misc/graeae-schema'); require('./resources/prepare-graeae-images');
+        require('./extract/misc/schema'); require('./extract/misc/graeae-schema');
         const loaded = Object.keys(require.cache).map(file => file.replaceAll('\\\\', '/'));
         if (loaded.some(file => file.endsWith('/extract/global.js') || file.endsWith('/misc/source.js'))) process.exit(1);
         process.stdout.write('pure');
     `], { cwd: require('node:path').resolve(__dirname, '../..'), encoding: 'utf8' });
     assert.equal(output, 'pure');
-});
-
-test('Graeae image plans share inference, keep exact Sprite variants and reject stale/duplicate resources', t => {
-    const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
-    const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'graeae-inference-'));
-    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-    const excel = path.join(root, 'ExcelBinOutput'); fs.mkdirSync(excel);
-    const sourceFile = path.join(excel, 'TpsGlassesChatMessageExcelConfigData.json');
-    const mapBinary = path.join(root, 'source.map'), mapFile = path.join(root, 'map.json'), output = path.join(root, 'plan.json');
-    fs.writeFileSync(mapBinary, 'fixture map');
-    const sha256 = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-    let expected;
-    for (const version of ['old', 'current']) {
-        const rows = graeaeFixture(version).TpsGlassesChatMessageExcelConfigData, keys = graeaeKeys[version].Message;
-        rows[1][keys[8]] = 'ART/Full/UI_FullImage'; rows[1][keys[9]] = 'ART/Thumbnail/UI_ThumbnailOnly';
-        const renamed = rows.map(row => Object.fromEntries(Object.entries(row).map(([key, value]) => [key === 'characterId' ? key : `renamed_${keys.indexOf(key)}`, value])));
-        const names = attachmentNames(rows);
-        assert.deepEqual(names, new Set(['UI_FullImage', 'UI_Img_GlassesChat_TreasureMap']));
-        assert.deepEqual(attachmentNames(renamed), names);
-        if (expected) assert.deepEqual(names, expected);
-        expected = names;
-        const invalid = structuredClone(renamed); delete invalid[1].renamed_8;
-        assert.throws(() => attachmentNames(invalid), /Missing full attachment resource/);
-        const ambiguous = renamed.map(row => ({ ...row, duplicatedKind: row.renamed_7 }));
-        assert.throws(() => attachmentNames(ambiguous), /Graeae.Message.kind: ambiguous/);
-        fs.writeFileSync(sourceFile, JSON.stringify(renamed));
-    }
-    const entries = [...expected].flatMap((Name, i) => [1, 2].map(variant => ({ Name, Type: 'Sprite', Source: `block${variant}`, PathID: String(i * 10 + variant) })));
-    const map = { map: mapBinary, sha256: sha256(mapBinary), entries };
-    fs.writeFileSync(mapFile, JSON.stringify(map));
-    const { execFileSync } = require('node:child_process');
-    const result = JSON.parse(execFileSync(process.execPath, [path.resolve(__dirname, '../../resources/prepare-graeae-images.js'), root, mapFile, output], { encoding: 'utf8' }));
-    assert.equal(result.names, 2); assert.equal(result.candidates, 4);
-    const plan = JSON.parse(fs.readFileSync(output, 'utf8'));
-    assert.equal(plan.image_selection, 'largest');
-    assert.deepEqual(Object.values(plan.resources).map(row => row.image), entries);
-    assert.deepEqual(plan.inputs, [sourceFile, mapFile, mapBinary].map(file => ({ file, sha256: sha256(file) })));
-    const original = fs.readFileSync(output, 'utf8');
-    assert.throws(() => prepareGraeaeImages(root, mapFile, output), /EEXIST/);
-    assert.equal(fs.readFileSync(output, 'utf8'), original);
-    const unused = path.join(root, 'never-written.json');
-    map.entries.push(entries[0]); fs.writeFileSync(mapFile, JSON.stringify(map));
-    assert.throws(() => prepareGraeaeImages(root, mapFile, unused), /Duplicate named resource identity/);
-    map.entries = []; fs.writeFileSync(mapFile, JSON.stringify(map));
-    assert.throws(() => prepareGraeaeImages(root, mapFile, unused), /Missing named attachment/);
-    fs.writeFileSync(mapBinary, 'changed map');
-    assert.throws(() => prepareGraeaeImages(root, mapFile, unused), /Asset map snapshot changed/);
-    assert(!fs.existsSync(unused));
 });

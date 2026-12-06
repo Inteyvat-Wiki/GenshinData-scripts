@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { atomicJSON, digest, readJSON } = require('../cache/storage');
-const { parserCode } = require('../resources/parser-code');
+const { atomicJSON, digest, readJSON, InvalidCacheData, canRebuild } = require('../cache/storage');
+const { parserCode } = require('../cache/parser-code');
 const { method, listTargets, collectIdentityHistory, mapOutputs } = require('./record-history');
 
 function historyCode() {
@@ -18,15 +18,16 @@ function historyKey(snapshots, identities, code = historyCode()) {
 
 function readVersions(file, key, identities, snapshots) {
     const cache = readJSON(file);
-    if (cache.schema !== 1 || cache.key !== key || !Array.isArray(cache.values)
-        || digest(JSON.stringify(cache.values)) !== cache.checksum) throw new Error('Invalid history cache checksum or identity');
+    if (cache?.schema !== 1 || cache.key !== key || !Array.isArray(cache.values)
+        || !cache.values.every(row => Array.isArray(row) && row.length === 2 && typeof row[0] === 'string')
+        || digest(JSON.stringify(cache.values)) !== cache.checksum) throw new InvalidCacheData('Invalid history cache checksum or identity');
     const versions = new Map(cache.values), labels = new Set(snapshots.map(({ version }) => version));
-    if (versions.size !== cache.values.length || versions.size !== identities.size) throw new Error('Incomplete history cache');
+    if (versions.size !== cache.values.length || versions.size !== identities.size) throw new InvalidCacheData('Incomplete history cache');
     for (const identity of identities.keys()) {
         const value = versions.get(identity);
         if (!value || Object.keys(value).sort().join(',') !== 'introducedVersion,updatedVersion'
             || ![value.introducedVersion, value.updatedVersion].every(version => version === null || labels.has(version)))
-            throw new Error('Invalid history cache version');
+            throw new InvalidCacheData('Invalid history cache version');
     }
     return versions;
 }
@@ -34,12 +35,17 @@ function readVersions(file, key, identities, snapshots) {
 function collectCachedHistory(root, snapshots, records, { cacheRoot, force = false, log = () => {} }) {
     const { identities, outputs } = listTargets(records);
     const key = historyKey(snapshots, identities), file = path.join(cacheRoot, 'history', `${key}.json`);
-    if (!force && fs.existsSync(file)) {
-        try {
-            const versions = readVersions(file, key, identities, snapshots);
+    if (!force && fs.statSync(file, { throwIfNoEntry: false })) {
+        let versions;
+        try { versions = readVersions(file, key, identities, snapshots); }
+        catch (error) {
+            if (!canRebuild(error)) throw error;
+            log(`Rebuilding damaged source record history: ${error.message}`);
+        }
+        if (versions) {
             log(`Reusing source record history: ${identities.size} identities, ${snapshots.length} snapshots`);
             return mapOutputs(outputs, versions);
-        } catch (error) { log(`Rebuilding damaged source record history: ${error.message}`); }
+        }
     }
     const observed = collectIdentityHistory(root, snapshots, identities, log);
     // Persist unknown identities too, so missing cache entries cannot be mistaken

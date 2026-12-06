@@ -4,7 +4,10 @@
 const fs = require('fs');
 const path = require('path');
 const fnv = require('fnv-plus');
-const config = require('../config');
+const config = require('../runtime-config');
+if (!config.vo_file || !config.AudioAssets_folder) {
+	throw new Error('Set GENSHIN_DATA_CONFIG to a configuration with vo_file and AudioAssets_folder (see config.example.json).');
+}
 let offset;
 
 const voMap = {};

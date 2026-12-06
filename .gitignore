@@ -1,4 +1,7 @@
 /node_modules
+/config.json
+/config.local.json
+/legacy-data/
 /.cache
 /export/*
 /voice/English(US)

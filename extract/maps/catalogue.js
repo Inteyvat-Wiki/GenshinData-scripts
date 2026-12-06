@@ -7,9 +7,6 @@ const TABLES = {
     scene_tag: 'SceneTagConfigData', limit_region: 'LimitRegionExcelConfigData', open_state: 'OpenStateConfigData',
 };
 const schema = require('./schema');
-const IMAGE_CORRECTIONS = { 3380401: 3340107, 3380102: 3380103, 3380103: 3380102,
-    3440201: 3460601, 3460601: 3440201, 3481101: 3481102, 3481102: 3481101,
-    3490602: 3490603, 3490603: 3490602 };
 const { categoryProfile, enrichPointDetails, linkPointControls, pointMapDisplay } = require('./point-details');
 const prefix = kind => kind.replaceAll('_', '-');
 const key = (kind, id) => `${prefix(kind)}-${id}`;
@@ -80,6 +77,12 @@ function buildMaps(language, input) {
     const condition = value => ({ ...(value.type ? { type: value.type } : {}),
         ...(value.paramList ? { parameters: copy(value.paramList) } : {}) });
     const textIds = new Map(rows('ManualTextMapConfigData').map(row => [row.textMapId, row.textMapContentTextMapHash]));
+    // Read-only localized inputs for native label keys; no client resources are opened here.
+    // Native surface/layer labels, Fairybook maps and the four Penumbra prefab labels.
+    const labelText = create('map_settings', 'label-text', 'ExcelBinOutput/ManualTextMapConfigData.json');
+    labelText.source.fields = ['textMapId', 'textMapContentTextMapHash'];
+    labelText.data.entries = Object.fromEntries([...textIds].filter(([id]) => /^(UI_MAP_|UI_STC_(?:FAIRYBOOK|MAPPENUMBRA)_)/i.test(id))
+        .map(([id, hash]) => [id, { hash: String(hash), text: input.text(language, String(hash)) || '' }]));
     const manual = (item, id, role) => {
         if (!id) return '';
         if (!textIds.has(id)) { item.diagnostics.push(`missing_manual_text:${role}:${id}`); return ''; }
@@ -110,18 +113,6 @@ function buildMaps(language, input) {
             else item.diagnostics.push(`ambiguous_parent_area:${parents.length}`);
         }
     }
-    // Spatial WorldArea polygons locate areas, not the red playable-map boundary.
-    for (const { scene_id: sceneId, file, source, data } of input.worldAreas()) {
-        for (const group of data.level1Areas || []) for (const [level, area] of [['LEVEL_1', group.level1Area], ...(group.level2Areas || []).map(a => ['LEVEL_2', a])]) {
-            if (!area?.polygonData) continue;
-            const matches = worldAreas.filter(row => row.sceneID === sceneId && row.areaType === level && row.areaID1 === area.id1 && (level === 'LEVEL_1' || row.areaID2 === area.id2));
-            if (matches.length === 1) {
-                const item = output[key('world_area', matches[0].id)];
-                (item.data.polygons ||= []).push({ file, source: copy(source), ...geometry(area.polygonData) });
-            } else throw new Error(`Unresolved client WorldArea: ${sceneId}/${level}/${area.id1}/${area.id2}`);
-        }
-    }
-    const configs = input.bin('Map/MapArea/ConfigMapArea');
     for (const row of raw('map_area')) {
         const item = tableItem('map_area', row);
         item.name = rawText(item, 'developer_name', row.name);
@@ -129,16 +120,6 @@ function buildMaps(language, input) {
         relation(item, 'scene', 'scene', row.sceneID);
         if (row.scenePointID !== undefined) relation(item, 'point', 'point', `${row.sceneID}-${row.scenePointID}`);
         for (const areaId of row.areaID1 || []) for (const area of worldAreas.filter(a => a.sceneID === row.sceneID && a.areaType === 'LEVEL_1' && a.areaID1 === areaId)) relation(item, 'world_area', 'world_area', area.id);
-        const config = configs[String(row.id)];
-        if (config) {
-            item.data.config = { key: String(row.id) };
-            if (input.mapAreaConfigs) item.data.config.source = copy(input.mapAreaConfigs().source);
-            for (const [from, to] of Object.entries({ id: 'id', $type: 'type', prefabPath: 'prefab', sortID: 'sort', index: 'index', hideScenePointList: 'hidden_point_ids', useSubAnchor: 'use_sub_anchor' }))
-                if (Object.hasOwn(config, from)) item.data.config[to] = copy(config[from]);
-            if (config.mapPosList) item.data.config.map_positions = config.mapPosList.map(vector);
-            if (config.id !== row.id) item.diagnostics.push('config_inner_id_differs_from_lookup_key');
-            for (const point of config.hideScenePointList || []) relation(item, 'hidden_point', 'point', `${row.sceneID}-${point}`);
-        } else item.diagnostics.push('missing_map_area_config');
     }
     const groups = raw('layer_group'), floors = raw('floor'), layers = raw('layer');
     for (const row of groups) {
@@ -177,8 +158,6 @@ function buildMaps(language, input) {
         field(item, row, 'id', 'layer_id'); field(item, row, fields.floor, 'floor_id');
         const sceneId = output[key('floor', row[fields.floor])]?.data.scene_id;
         if (sceneId !== undefined) item.data.scene_id = sceneId;
-        item.data.image_name = `UI_Map_LayeredMap_${IMAGE_CORRECTIONS[row.id] || row.id}`;
-        item.data.image_name_method = IMAGE_CORRECTIONS[row.id] ? 'verified_sprite_correction' : 'name_convention';
         relation(item, 'floor', 'floor', row[fields.floor]);
         item.diagnostics.push('native_layout_and_visibility_required');
     }
@@ -430,4 +409,4 @@ function buildMaps(language, input) {
         item.diagnostics.push(`missing_relation:${rel.role}:${rel.id}`);
     return output;
 }
-module.exports = { buildMaps, TABLES, IMAGE_CORRECTIONS };
+module.exports = { buildMaps, TABLES };

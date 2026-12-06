@@ -227,10 +227,8 @@ test('uint64 image/reference hashes are exact source lexemes, never rounded numb
         assert.equal(item.images[0].name, String(row.iconPathHash));
         assert(item.source.references.includes(String(row.iconPathHash)));
         assert(!item.source.hashes.includes(String(row.iconPathHash)));
-        const resolved = require('../../resources/profile-frames').resourceIcon(String(row.iconPathHash));
-        assert(item.images.some(image => image.kind === 'resource_icon' && image.name === resolved.image.Name));
-        assert.equal(resolved.image.Type, 'Sprite');
-        assert(item.source.references.some(reference => reference.startsWith(`resource64:${row.iconPathHash};`)));
+        assert.deepEqual(item.images, [{name: String(row.iconPathHash), kind: 'icon'}]);
+        assert(!item.source.references.some(ref => ref.startsWith('resource64:')));
     }
     const file = path.join(require('../../runtime-config').GenshinData_folder, 'ExcelBinOutput/LocalLegendExcelConfigData.json');
     const original = fs.readFileSync(file, 'utf8');

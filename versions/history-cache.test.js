@@ -84,6 +84,20 @@ test('damaged checksum, incomplete entries and invalid versions are rebuilt, nev
     }
 });
 
+test('history does not discard unreadable caches or retry failed callbacks', t => {
+    const { root, snapshots, options, cacheFile } = fixture(t), records = [record('one', 1)];
+    collectCachedHistory(root, snapshots, records, options);
+    const file = cacheFile(), read = fs.readFileSync, denied = Object.assign(new Error('history denied'), { code: 'EACCES' });
+    const logError = new Error('logger failed');
+    assert.throws(() => collectCachedHistory(root, snapshots, records, { ...options,
+        log() { throw logError; } }), e => e === logError);
+    t.mock.method(fs, 'readFileSync', (target, ...args) => {
+        if (target === file) throw denied;
+        return read(target, ...args);
+    });
+    assert.throws(() => collectCachedHistory(root, snapshots, records, options), e => e === denied);
+});
+
 test('history cache keys include parser and placeholder rules, identity profiles and ordered commit labels', () => {
     const code = historyCode();
     for (const file of ['versions/record-history.js', 'versions/record-schema.js', 'versions/record-starts.js',

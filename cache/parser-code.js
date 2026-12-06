@@ -16,9 +16,4 @@ function parserCode(files) {
     }).sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 }
 
-function verifyParserCode(cache, files, label) {
-    assert.deepEqual(cache.parserCode, parserCode(files),
-        `Rebuild ${label} cache for current parser (package-relative parser evidence required)`);
-}
-
-module.exports = { parserCode, verifyParserCode };
+module.exports = { parserCode };

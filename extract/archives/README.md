@@ -26,7 +26,11 @@ IDs are source-qualified (`companion-9002`, `card-1101`, `suit-265348`), not
 translated filenames. `order` preserves the source catalogue order even though
 the database index sorts filenames. Missing translations remain empty.
 
-Images contain resource names/kinds only. External relations carry explicit
+No image plan, native index, Studio installation or PNG cache is required to export these folders.
+Miliastra images contain the original hash (decimal string), material icon or hall theme/preview names.
+Catalog targets remain relations. TCG stages retain `opponentPortrait` (the picture ID, explicit talk
+icon/circle and Avatar fallback when present; null if no picture was referenced). They do not
+choose an opponent PNG or attach a linked stage portrait to a player. External relations carry explicit
 source IDs; they do not assume that a Wiki page exists. `source_dialogue` retains
 the original dialog IDs, menu prompt, perform path and raw condition parameters.
 The Wiki converts these using its shared dialogue engine, resolves actual page
@@ -38,17 +42,17 @@ genshin-db and must not read source tables or this repository's configuration.
 `fields.js` calibrates Miliastra, circular TCG portraits and Serenitea suite
 layouts using exact source witnesses through `extract/field-inference.js`.
 Miliastra classification keys are resolved separately per table; nested slot
-keys are calibrated from known slot lists. Extraction and resource preparation
-share the same costume-icon and portrait resolvers. No revision-key aliases or
+keys are calibrated from known slot lists. Only extraction calibrates obfuscated fields. Wiki-data queries those normalized
+records through genshin-db; the image preparer never opens the source tables. No revision-key aliases or
 process-wide field caches are used. Empty resource tables are allowed; a
 nonempty table without its unique witnesses fails rather than falling back.
 
-Run `node --test extract/archives/fields.test.js resources/miliastra.test.js` for
+Run `node --test extract/archives/fields.test.js` for
 renaming, ambiguity, missing-witness and exact-hash tests. Run
 `node extract/archives/check_fields.js [RAW_DATA]` to verify calibration and
 arbitrary per-table renaming against a current source, without writing exports
 or requiring an asset cache. Catalogue checks compare current source-qualified
 membership, relationships and text instead of frozen revision totals. Referenced
 dialogues with no source body must remain absent and explicitly diagnosed.
-Miliastra's complete catalogue check still validates the native resource cache;
-a stale cache is a real blocker, not a reason to bypass its source hashes.
+The catalogue check verifies source identities, not native image caches. See
+`Inteyvat-Wiki-data/docs/images.md` for downstream preparation, validation and extraction.

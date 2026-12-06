@@ -49,7 +49,7 @@ function crossSceneTags(rows) {
     return new Map(rows.map(row => [row[id], { scenes: row[scenes], title: row[title] }]));
 }
 
-function crossSceneRecords(source, language, cache) {
+function crossSceneRecords(source, language) {
     const rows = crossSceneEntries(source.optionalExcel(table));
     if (!rows.length) return {};
     const tags = crossSceneTags(source.excel('MapTagDataConfigData'));
@@ -61,14 +61,11 @@ function crossSceneRecords(source, language, cache) {
         const id = `cross-scene-entry-${row.id}`;
         const nameHash = String(tag.title), descriptionHash = String(row.description);
         const name = source.text(language, nameHash), description = source.text(language, descriptionHash);
-        const icon = cache?.images[row.icon], picture = cache?.images[row.picture];
-        if (cache) assert(icon && picture, `Incomplete art for ${id}`);
         return [id, { schema: 1, id, kind: 'cross_scene_entry', name: name || '', description: description || '',
             texts: [{ role: 'name', text: name || '', hash: nameHash }, { role: 'description', text: description || '', hash: descriptionHash }],
             relations: [{ role: 'scene', category: 'maps', id: `scene-${row.scene}` },
                 { role: 'target', category: 'maps', id: `scene-${targets[0]}` }],
-            data: { scene_id: row.scene, target_scene_id: targets[0], position: { x, y, z }, icon_key: row.icon, picture_key: row.picture,
-                ...(icon && picture ? { icon: icon.image, picture: picture.image } : {}) },
+            data: { scene_id: row.scene, target_scene_id: targets[0], position: { x, y, z }, icon_key: row.icon, picture_key: row.picture },
             source: { file: tableFile, id: String(row.id), hashes: [nameHash, descriptionHash], fields: Object.values(row.fields) },
             diagnostics: [!name && `missing_text:name:${nameHash}`, !description && `missing_text:description:${descriptionHash}`].filter(Boolean),
         }];

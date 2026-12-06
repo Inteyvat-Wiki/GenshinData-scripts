@@ -317,9 +317,12 @@ function get_tcg_export(lang) {
         item.description = text(item, lang, row.levelDecTextMapHash, 'stage.description');
         image(item, id, row.loadingImage, 'stage_loading');
         const portrait = icons.get(row.oppoAvatarPicId);
-        // The source supplies both regular and circular portraits explicitly.
-        // Never derive the circular resource by appending a filename suffix.
-        image(item, id, portrait?.[portrait_field] || portrait?.iconName || avatars.get(row.oppoAvatarPicId)?.iconName, 'opponent');
+        // Preserve the source association, including regular/Avatar fallbacks.
+        // Choosing a circular image or sharing a stage portrait with a player is Wiki assembly.
+        item.opponentPortrait = row.oppoAvatarPicId ? { id: row.oppoAvatarPicId,
+            ...(portrait ? { talkIcon: { circle: portrait[portrait_field], icon: portrait.iconName } } : {}),
+            avatarIcon: avatars.get(row.oppoAvatarPicId)?.iconName,
+        } : null;
         hashes(item, [games.get(row.levelId)?.oppoPlayerNameTextMapHash]);
         external(item, 'character', row.oppoAvatarPicId, 'opponent');
         for (const npc_id of stage_players.get(row.levelId) || []) {
@@ -339,25 +342,6 @@ function get_tcg_export(lang) {
         }
         // No ruleDec, rewardDec, skill groups, costs, states, summons or keyword effects.
         // The original level description is retained intact, including any embedded hint or digits.
-    }
-    // Player portraits come exclusively from explicitly linked stage opponents.
-    // Dialogue participation is not proof of who sits on the other side of a duel.
-    for (const file of files.filter(file => file.data.type === 'player')) {
-        const candidates = new Map();
-        for (const stage of files.filter(file => file.data.type === 'stage')) {
-            if (!stage.data.relations.some(relation => relation.category === 'tcg' && relation.id === file.id && relation.role === 'player')) continue;
-            for (const icon of stage.data.images.filter(icon => icon.kind === 'opponent')) {
-                if (!candidates.has(icon.name)) candidates.set(icon.name, []);
-                candidates.get(icon.name).push(stage.id);
-            }
-        }
-        if (candidates.size === 1) {
-            const [name, stages] = [...candidates][0];
-            image(file.data, file.id, name, 'player');
-            references(file.data, stages.map(id => `tcg:${id}:opponent_portrait`));
-        } else if (candidates.size > 1) {
-            diagnostic(file.data, 'ambiguous_stage_opponent_portrait');
-        }
     }
     function battle(item, row, field) {
         const detail_id = row[field];

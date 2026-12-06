@@ -3,11 +3,9 @@ const { extractors } = require('./registry');
 
 function parse(args) {
     const command = args.shift() || 'help', options = {};
-    const flags = new Map([['--source', 'sourceRoot'], ['--cache', 'cacheRoot'], ['--lua', 'luaRoot'],
+    const flags = new Map([['--source', 'sourceRoot'], ['--cache', 'cacheRoot'],
         ['--snapshot', 'snapshotId'], ['--folders', 'folders'], ['--languages', 'languages'],
-        ['--history-refs', 'historyRefs'],
-        ['--miliastra-resources', 'miliastra'], ['--profile-frame-resources', 'profileFrames'], ['--map-resources', 'maps'], ['--map-icon-resources', 'mapIcons'], ['--world-area-resources', 'worldAreas'],
-        ['--map-area-config-resources', 'mapAreaConfigs'], ['--map-base-resources', 'mapBase'], ['--map-fog-resources', 'mapFog'], ['--map-effects', 'mapEffects'], ['--map-limit-outlines', 'mapLimitOutlines'], ['--level-tag-resources', 'levelTags'], ['--map-cross-scene-resources', 'mapCrossScenes']]);
+        ['--history-refs', 'historyRefs']]);
     while (args.length) {
         const flag = args.shift();
         if (flag === '--no-versions') { options.versions = false; continue; }
@@ -17,7 +15,6 @@ function parse(args) {
         if (!value || value.startsWith('--')) throw new Error(`Missing value for ${flag}`);
         const name = flags.get(flag);
         if (name === 'folders' || name === 'languages' || name === 'historyRefs') options[name] = value.split(',').filter(Boolean);
-        else if (['miliastra', 'profileFrames', 'maps', 'mapIcons', 'worldAreas', 'mapAreaConfigs', 'mapBase', 'mapFog', 'mapEffects', 'mapLimitOutlines', 'levelTags', 'mapCrossScenes'].includes(name)) (options.resourceCaches ||= {})[name] = value;
         else options[name] = value;
     }
     if (options.folders?.includes('all')) options.folders = [...Object.keys(extractors), 'interactions'];
