@@ -5,7 +5,8 @@ const excel = (name) => source_excel(`${name}ExcelConfigData`);
 const by_id = (rows) => new Map(rows.map(row => [row.id, row]));
 const { work_time_text } = require('./tcg_work_time');
 const { resolveTcgPortraitField } = require('./fields');
-const supported = ['zh_hans', 'en'];
+const supported = ['zh_hans', 'zh_hant', 'de', 'en', 'es', 'fr', 'id', 'it', 'ja', 'ko', 'pt', 'ru', 'th', 'tr', 'vi'];
+const reference = ['zh_hans', 'en'];
 const battle_fields = ['happyTalkId', 'sadTalkId', 'toughTalkId', 'elementBrustTalkId',
     'lowHealthTalkId', 'highHealthTalkId'];
 // GCG portrait actor IDs are a separate namespace. These explicit companion identities
@@ -358,8 +359,8 @@ function get_tcg_export(lang) {
         const slots = (detail.talkContent || []).map((hash, slot) => ({
             hash, slot, actor: detail.talkCharacterId?.[slot] || 0, voice: detail.talkVoiceId?.[slot] || 0,
             active: !!detail.talkCharacterId?.[slot] || !!detail.talkVoiceId?.[slot]
-                || supported.some(lang => !!source_text(lang, hash)),
-            test: supported.some(lang => /(?:\(\s*test\s*\)|（\s*test\s*）|^\s*test\b)/i.test(source_text(lang, hash))),
+                || reference.some(lang => !!source_text(lang, hash)),
+            test: reference.some(lang => /(?:\(\s*test\s*\)|（\s*test\s*）|^\s*test\b)/i.test(source_text(lang, hash))),
         })).filter((slot) => slot.active);
         if (slots.some((slot) => slot.test)) {
             // These prototype lines belong to games 11/12, outside the narrative stage table.
@@ -436,7 +437,7 @@ function get_tcg_export(lang) {
         if (page.type !== 'stage')
             continue;
         const item = items.get(page.id);
-        if (supported.some(lang => /(?:\(\s*test\s*\)|测试)/i.test(source_text(lang, stages.find(row => `stage-${row.levelId}` === page.id)?.levelNameTextMapHash)))) {
+        if (reference.some(lang => /(?:\(\s*test\s*\)|测试)/i.test(source_text(lang, stages.find(row => `stage-${row.levelId}` === page.id)?.levelNameTextMapHash)))) {
             diagnostic(item, 'test_stage');
             page.show = false;
         }

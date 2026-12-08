@@ -175,7 +175,7 @@ function get_miliastra_export(lang) {
                 diagnose(file.data, `missing_classification_text:${lang}:${kind}:${hash}`);
             return value;
         }).join('\n');
-        file.data.sections.push({ kind, title: titles[kind][lang === 'en' ? 1 : 0], text });
+        file.data.sections.push({ kind, title: titles[kind][lang === 'zh_hans' ? 0 : 1], text });
     };
     const manual_hash = (file, key) => {
         const row = manual.get(key);

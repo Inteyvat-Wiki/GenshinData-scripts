@@ -6,7 +6,11 @@ const { resolveGroupList, resolveArchiveTalkFields, normalizeArchiveTalk } = req
 
 const source = path.resolve(config.GenshinData_folder);
 const cache = new Map();
-const languages = { zh_hans: 'CHS', en: 'EN' };
+const languages = {
+    zh_hans: 'CHS', zh_hant: 'CHT', de: 'DE', en: 'EN', es: 'ES',
+    fr: 'FR', id: 'ID', it: 'IT', ja: 'JP', ko: 'KR',
+    pt: 'PT', ru: 'RU', th: 'TH', tr: 'TR', vi: 'VI',
+};
 
 function read(relative) {
     const target = path.resolve(source, relative);

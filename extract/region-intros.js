@@ -8,8 +8,10 @@ const previewVersions = {
     5306: '6.3', 5321: '6.5', 5332: '6.7', 5340: '7.0', 5354: '7.2',
 };
 
+const { languages: supportedLanguages } = require('../cache/registry');
+
 function regionIntroRecords(language, source) {
-    if (language !== 'CHS' && language !== 'EN') throw new Error(`Unsupported region introduction language: ${language}`);
+    if (!Object.hasOwn(supportedLanguages, language)) throw new Error(`Unsupported region introduction language: ${language}`);
     const activities = new Map(source.excel('NewActivityExcelConfigData').map(row => [row.activityId, row]));
     const banners = source.excel('ActivityRewardAreaBannerExcelConfigData');
     const previews = new Map(source.excel('NewActivityPreviewConfigData').map(row => [row.activityID, row]));
@@ -34,7 +36,7 @@ function regionIntroRecords(language, source) {
         if (!activity) continue;
         const load = (locale, role) => {
             const current = lookup(locale, manual.get(saved.keys[role]));
-            return current.text ? current : { hash: saved.hashes[role], text: saved[locale][role] };
+            return current.text ? current : { hash: saved.hashes[role], text: saved[locale]?.[role] || saved.EN[role] };
         };
         add(Number(id), saved.version, 'ExcelBinOutput/ManualTextMapConfigData.json', Object.values(saved.keys), load);
     }

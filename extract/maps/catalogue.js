@@ -29,8 +29,10 @@ function geometry(row) {
         ...(row.maxArea ? { maximum: vector(row.maxArea) } : {}),
         ...(row.roadPoints ? { points: row.roadPoints.map(vector) } : {}) };
 }
+const { languages: supportedLanguages } = require('../../cache/registry');
+
 function buildMaps(language, input) {
-    if (!['CHS', 'EN'].includes(language)) throw new Error(`Unsupported map language: ${language}`);
+    if (!Object.hasOwn(supportedLanguages, language)) throw new Error(`Unsupported map language: ${language}`);
     const output = {}, tables = new Map();
     const rows = name => { if (!tables.has(name)) tables.set(name, input.excel(name)); return tables.get(name); };
     const raw = kind => rows(TABLES[kind]);

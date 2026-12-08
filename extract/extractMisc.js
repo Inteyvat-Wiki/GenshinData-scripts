@@ -16,8 +16,10 @@ const beyondImage = /^UI_(?:Tutorial|Activity)_Byd/i;
 const compareAchievements = (a, b) => (sourceOrder(a.orderId) ?? Infinity) - (sourceOrder(b.orderId) ?? Infinity)
     || (a.id ?? 0) - (b.id ?? 0);
 
+const { languages: supportedLanguages } = require('../cache/registry');
+
 function buildMisc(language, input = source) {
-    if (!['CHS', 'EN'].includes(language)) throw new Error(`Unsupported misc language: ${language}`);
+    if (!Object.hasOwn(supportedLanguages, language)) throw new Error(`Unsupported misc language: ${language}`);
     const output = {};
     let order = 0;
     const rows = table => input.excel(table);

@@ -262,7 +262,7 @@ test('source IDs remain exact and float sentinels are not mistaken for resource 
 
 test('schema drift in layer links fails rather than exporting unrelated floor assignments', () => {
     assert.throws(() => buildMaps('EN', fixture({ MapLayerExcelConfigData: [{ id: 1, changedField: 2 }] })), /Unsupported map layer fields/);
-    assert.throws(() => buildMaps('JP', fixture()), /Unsupported map language/);
+    assert.throws(() => buildMaps('XX', fixture()), /Unsupported map language/);
 });
 
 test('basic maps never request client geometry or MapArea configs', () => {
