@@ -11,7 +11,7 @@ global.getTextMap = function(langcode) {
 	if (TextMap[langcode]) return TextMap[langcode];
 	// Keep English for filenames and only the current output language.
 	for (const cached of Object.keys(TextMap)) {
-		if (cached !== 'EN' && cached !== langcode) delete TextMap[cached];
+		if (cached !== 'EN' && cached !== 'CHS' && cached !== langcode) delete TextMap[cached];
 	}
 	const read = suffix => JSON.parse(fs.readFileSync(`${config.GenshinData_folder}/TextMap/${suffix}.json`, 'utf8'));
 	const texts = ['TH', 'RU'].includes(langcode)
