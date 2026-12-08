@@ -279,6 +279,19 @@ test('Graeae arbitrary table-local renaming preserves the graph and never caches
     }
 });
 
+test('RoleCombatTarotCard field inference handles renamed obfuscated keys and rejects invalid iconName', () => {
+    const run = (descKey, rows) => extract({ RoleCombatTarotCardExcelConfigData: rows }, { 3054947972: 'World', 2073168437: 'Poem' });
+    const base = descKey => [{ id: 'WORLD', cardNameTextMapHash: 3054947972, [descKey]: 2073168437,
+        iconName: 'Tarot/UI_RoleCombat_Tarot_21', prefabName: 'Eff_UI_RoleCombatTarot_Card_21' }];
+    const expected = run('PJCFABMOLIC', base('PJCFABMOLIC'))['lunar_arcana-21'];
+    assert.equal(expected.name, 'World');
+    assert.equal(expected.description, 'Poem');
+    assert.deepEqual(expected.images, [{ name: 'Tarot/UI_RoleCombat_Tarot_21', kind: 'illustration' }]);
+    assert(expected.source.references.includes('TarotCard:WORLD'));
+    assert.deepEqual(run('renamed_desc', base('renamed_desc'))['lunar_arcana-21'], expected);
+    assert.throws(() => run('PJCFABMOLIC', [{ ...base('PJCFABMOLIC')[0], iconName: 'invalid' }]), /Invalid RoleCombatTarotCard iconName/);
+});
+
 test('shared inference imports do not load global or source', () => {
     const { execFileSync } = require('node:child_process');
     const output = execFileSync(process.execPath, ['-e', `

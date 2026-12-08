@@ -79,6 +79,7 @@ lexemes and remain exact decimal strings, including image names.
 | loading_tip | LoadingTipsExcelConfigData | 1940–1948 deferred; 12 lore rows 1928–1939 retained and related to miliastra |
 | tutorial | TutorialExcelConfigData | All rows except those with explicit By[d] resource evidence |
 | graeae_message | TpsGlassesChatTopicExcelConfigData | Named topics with text/images visible; empty topics retained upstream |
+| lunar_arcana | RoleCombatTarotCardExcelConfigData | Card number parsed from `iconName`; full card name, poem description, and illustration |
 Client mail templates are no longer exported. Historical character letters remain unimplemented; Mail source inputs are not removed.
 
 ## Foreign keys and source-field calibration
@@ -116,6 +117,7 @@ The following witnesses were checked against raw-source commits `c5ef717b774`
 | Graeae Message kind / attachments / location | Message 15005 has kind IMAGE and exact TreasureMap full/thumbnail paths; message 5008 has location hash 1008191327 and quest reference 77130 |
 | Graeae Option ID / graph / text | Text hash 4069531165 locates option 1001011 (topic 1001, position 2, next 3); option 10010 requires 10002 |
 | Graeae Character name / icon | characterId 1: name hash 1264548403 and exact GreyEye NPC icon path |
+| RoleCombatTarotCard description | `WORLD`: description hash `2073168437` |
 
 The historical field correspondences were calibrated against `c5ef717b774` (7.1)
 and `bd35e243fa4` (7.2), matching unique record IDs, then comparing every shared

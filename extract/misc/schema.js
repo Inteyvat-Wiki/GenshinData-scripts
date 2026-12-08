@@ -43,6 +43,21 @@ function resolveLoadingSituationFields(rows) {
     ]) };
 }
 
+function resolveTarotCardFields(rows) {
+    if (!rows.length) return {};
+    const world = byId(rows, 'RoleCombatTarotCard', 'WORLD');
+    return {
+        description: resolveField('RoleCombatTarotCard.description', [{ row: world, value: 2073168437 }]),
+    };
+}
+
+function tarotCardId(row) {
+    const match = typeof row.iconName === 'string' && /^Tarot\/UI_RoleCombat_Tarot_(\d+)$/.exec(row.iconName);
+    const id = match ? Number(match[1]) : NaN;
+    if (!Number.isSafeInteger(id) || id <= 0) throw new Error(`Invalid RoleCombatTarotCard iconName: ${row.id}:${row.iconName}`);
+    return id;
+}
+
 function monsterIds(row, key) {
     const value = row[key], ids = Array.isArray(value) ? value : [value];
     if (!Array.isArray(ids) || !ids.length || ids.some(id => !Number.isSafeInteger(id) || id <= 0) || new Set(ids).size !== ids.length)
@@ -50,4 +65,4 @@ function monsterIds(row, key) {
     return ids;
 }
 
-module.exports = { resolveMaterialSourceFields, resolveProfilePictureFields, resolveLocalLegendFields, resolveLoadingSituationFields, monsterIds };
+module.exports = { resolveMaterialSourceFields, resolveProfilePictureFields, resolveLocalLegendFields, resolveLoadingSituationFields, resolveTarotCardFields, tarotCardId, monsterIds };

@@ -61,10 +61,12 @@ test('snapshot coverage, real source IDs, bilingual identity, and exact contract
         loading_tip: read('LoadingTipsExcelConfigData').filter(row => row.id < 1940 || row.id > 1948),
         tutorial: read('TutorialExcelConfigData').filter(row => !excludedTutorial(row)),
         graeae_message: read('TpsGlassesChatTopicExcelConfigData'),
+        lunar_arcana: read('RoleCombatTarotCardExcelConfigData'),
     };
+    const tarotId = row => Number(/^Tarot\/UI_RoleCombat_Tarot_(\d+)$/.exec(row.iconName)[1]);
     assert.deepEqual(new Set(records.map(item => item.type)), new Set(Object.keys(expected)));
     for (const [type, rows] of Object.entries(expected)) {
-        const ids = rows.map(row => `${type}-${type === 'graeae_message' ? rawField(row, 'KEKHMPOIFHO', 'CNMPAADJIFL') : row.id ?? 0}`);
+        const ids = rows.map(row => `${type}-${type === 'graeae_message' ? rawField(row, 'KEKHMPOIFHO', 'CNMPAADJIFL') : type === 'lunar_arcana' ? tarotId(row) : row.id ?? 0}`);
         assert.equal(new Set(ids).size, rows.length, `unique source IDs: ${type}`);
         assert.deepEqual(byType(type).map(item => item.id).sort(), ids.sort(), type);
     }
@@ -78,7 +80,7 @@ test('snapshot coverage, real source IDs, bilingual identity, and exact contract
         assert.equal(typeof item.description, 'string');
         assert(Object.keys(item).every(key => allowed.includes(key)
             || key === 'sortOrder' && ['achievement', 'achievement_group', 'profile_picture', 'profile_frame'].includes(item.type)), id);
-        assert(read(item.source.table).some(row => String(item.type === 'graeae_message' ? rawField(row, 'KEKHMPOIFHO', 'CNMPAADJIFL') : row.id ?? 0) === item.source.id), id);
+        assert(read(item.source.table).some(row => String(item.type === 'graeae_message' ? rawField(row, 'KEKHMPOIFHO', 'CNMPAADJIFL') : item.type === 'lunar_arcana' ? tarotId(row) : row.id ?? 0) === item.source.id), id);
         assert(item.source.hashes.every(hash => typeof hash === 'string' && /^\d+$/.test(hash) && Number(hash) <= 0xFFFFFFFF));
         assert((item.source.references || []).every(ref => typeof ref === 'string'));
         for (const img of item.images) {

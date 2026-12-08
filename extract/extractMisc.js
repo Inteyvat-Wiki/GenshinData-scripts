@@ -1,6 +1,6 @@
 // Text-only client catalogues. No ArchiveRecord, Lua, rewards, or Wiki dependency.
 const source = require('./misc/source');
-const { resolveMaterialSourceFields, resolveProfilePictureFields, resolveLocalLegendFields, resolveLoadingSituationFields, monsterIds } = require('./misc/schema');
+const { resolveMaterialSourceFields, resolveProfilePictureFields, resolveLocalLegendFields, resolveLoadingSituationFields, resolveTarotCardFields, tarotCardId, monsterIds } = require('./misc/schema');
 const { sourceOrder, withSortOrder } = require('./source-order');
 
 const tables = {
@@ -8,6 +8,7 @@ const tables = {
     profile_picture: 'ProfilePictureExcelConfigData', profile_frame: 'ProfileFrameExcelConfigData',
     expedition: 'ExpeditionDataExcelConfigData', gallant_path: 'LocalLegendExcelConfigData',
     loading_tip: 'LoadingTipsExcelConfigData', tutorial: 'TutorialExcelConfigData', graeae_message: 'TpsGlassesChatTopicExcelConfigData',
+    lunar_arcana: 'RoleCombatTarotCardExcelConfigData',
 };
 const platforms = { PC: 'detailIdList', Mobile: 'mobileDetailIdList', PS: 'joypadDetailIdList' };
 // Resource namespace, NOT translated titles or generic UGC (older UGC events stay).
@@ -315,6 +316,16 @@ function buildMisc(language, input = source) {
     }
 
     require('./misc/graeae')(input, { create, text, image, reference, fk, diagnose });
+
+    const tarotCards = rows(tables.lunar_arcana), tarotFields = resolveTarotCardFields(tarotCards);
+    for (const row of tarotCards) {
+        const id = tarotCardId(row);
+        const item = create('lunar_arcana', { ...row, id }, row.cardNameTextMapHash, row[tarotFields.description]);
+        image(item, row.iconName, 'illustration');
+        reference(item, `TarotCard:${row.id}`);
+        reference(item, row.prefabName);
+    }
+
     return output;
 }
 
